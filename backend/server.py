@@ -43,6 +43,17 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 
+def _ensure_str_id(doc: dict) -> dict:
+    """Coerce frontend-supplied numeric ids (e.g. Date.now()) to string,
+    or generate a UUID if missing. Mutates and returns the dict."""
+    raw = doc.get("id")
+    if raw is None or raw == "" or raw == 0:
+        doc["id"] = str(uuid.uuid4())
+    else:
+        doc["id"] = str(raw)
+    return doc
+
+
 # ---------------------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------------------
@@ -93,10 +104,7 @@ async def on_startup():
 @api_router.post("/users", response_model=User)
 async def create_user(user: UserCreate):
     user_dict = user.model_dump()
-    # Honour client-provided id (frontend uses Date.now() / known seed IDs);
-    # otherwise generate a UUID.
-    if not user_dict.get("id"):
-        user_dict["id"] = str(uuid.uuid4())
+    _ensure_str_id(user_dict)
     user_dict.setdefault("createdAt", datetime.now(timezone.utc).isoformat())
 
     # Upsert by id so re-saving from a stale client doesn't 500.
@@ -126,15 +134,15 @@ async def get_user(user_id: str):
 @api_router.put("/users/{user_id}", response_model=User)
 async def update_user(user_id: str, user: UserCreate):
     user_dict = user.model_dump()
-    user_dict["id"] = user_id
+    user_dict["id"] = str(user_id)
     result = await users_collection.update_one(
-        {"id": user_id},
+        {"id": user_dict["id"]},
         {"$set": user_dict},
         upsert=True,
     )
     if result.matched_count == 0 and not result.upserted_id:
         raise HTTPException(status_code=404, detail="User not found")
-    updated_user = await users_collection.find_one({"id": user_id}, {"_id": 0})
+    updated_user = await users_collection.find_one({"id": user_dict["id"]}, {"_id": 0})
     return User(**updated_user)
 
 
@@ -151,8 +159,7 @@ async def delete_user(user_id: str):
 @api_router.post("/customers", response_model=Customer)
 async def create_customer(customer: CustomerCreate):
     customer_dict = customer.model_dump()
-    if not customer_dict.get("id"):
-        customer_dict["id"] = str(uuid.uuid4())
+    _ensure_str_id(customer_dict)
     customer_dict.setdefault("createdAt", datetime.now(timezone.utc).isoformat())
 
     await customers_collection.update_one(
@@ -181,13 +188,13 @@ async def get_customer(customer_id: str):
 @api_router.put("/customers/{customer_id}", response_model=Customer)
 async def update_customer(customer_id: str, customer: CustomerCreate):
     customer_dict = customer.model_dump()
-    customer_dict["id"] = customer_id
+    customer_dict["id"] = str(customer_id)
     await customers_collection.update_one(
-        {"id": customer_id},
+        {"id": customer_dict["id"]},
         {"$set": customer_dict},
         upsert=True,
     )
-    updated_customer = await customers_collection.find_one({"id": customer_id}, {"_id": 0})
+    updated_customer = await customers_collection.find_one({"id": customer_dict["id"]}, {"_id": 0})
     return Customer(**updated_customer)
 
 
@@ -204,8 +211,7 @@ async def delete_customer(customer_id: str):
 @api_router.post("/bills", response_model=Bill)
 async def create_bill(bill: BillCreate):
     bill_dict = bill.model_dump()
-    if not bill_dict.get("id"):
-        bill_dict["id"] = str(uuid.uuid4())
+    _ensure_str_id(bill_dict)
     bill_dict.setdefault("createdAt", datetime.now(timezone.utc).isoformat())
 
     # Upsert by billNumber (the user-facing unique key)
@@ -243,13 +249,13 @@ async def get_bill_by_number(bill_number: str):
 @api_router.put("/bills/{bill_id}", response_model=Bill)
 async def update_bill(bill_id: str, bill: BillCreate):
     bill_dict = bill.model_dump()
-    bill_dict["id"] = bill_id
+    bill_dict["id"] = str(bill_id)
     await bills_collection.update_one(
-        {"id": bill_id},
+        {"id": bill_dict["id"]},
         {"$set": bill_dict},
         upsert=True,
     )
-    updated_bill = await bills_collection.find_one({"id": bill_id}, {"_id": 0})
+    updated_bill = await bills_collection.find_one({"id": bill_dict["id"]}, {"_id": 0})
     return Bill(**updated_bill)
 
 
@@ -258,9 +264,12 @@ async def update_bill_by_number(bill_number: str, bill: BillCreate):
     """Upsert by the user-facing billNumber. Used by the frontend sync layer."""
     bill_dict = bill.model_dump()
     bill_dict["billNumber"] = bill_number
-    if not bill_dict.get("id"):
+    raw_id = bill_dict.get("id")
+    if raw_id in (None, "", 0):
         existing = await bills_collection.find_one({"billNumber": bill_number}, {"_id": 0})
         bill_dict["id"] = existing["id"] if existing else str(uuid.uuid4())
+    else:
+        bill_dict["id"] = str(raw_id)
     bill_dict.setdefault("createdAt", datetime.now(timezone.utc).isoformat())
     await bills_collection.update_one(
         {"billNumber": bill_number},
@@ -333,8 +342,8 @@ async def update_company_profile(company: CompanyProfileUpdate):
 @api_router.post("/notifications", response_model=Notification)
 async def create_notification(notification: NotificationCreate):
     notification_dict = notification.model_dump()
-    if not notification_dict.get("id"):
-        notification_dict["id"] = str(uuid.uuid4())
+    _ensure_str_id(notification_dict)
+    notification_dict["userId"] = str(notification_dict.get("userId", ""))
     notification_dict.setdefault("createdAt", datetime.now(timezone.utc).isoformat())
     notification_dict.setdefault("read", False)
 

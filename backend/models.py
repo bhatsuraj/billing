@@ -96,7 +96,9 @@ class BillCreate(BaseModel):
 class CompanyProfile(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    name: str
+    # Default ensures GET/PUT always succeed even if the persisted doc is partial
+    # (e.g. a PUT that only patches `address`). Pydantic validation no longer 500s.
+    name: Optional[str] = "ECO PEST SOLUTIONS"
     gstNumber: Optional[str] = ""
     sacCode: Optional[str] = ""
     phone: Any = ""

@@ -204,33 +204,37 @@ export const AppProvider = ({ children }) => {
 
   const saveUsers = (newArr) => {
     const oldArr = usersRef.current;
-    setUsers(newArr); usersRef.current = newArr; bumpTick();
+    // Defense-in-depth: ensure ids are strings (Date.now() returns numbers).
+    const normalized = newArr.map(u => ({ ...u, id: String(u.id ?? '') }));
+    setUsers(normalized); usersRef.current = normalized; bumpTick();
     syncCollection({
-      oldArr, newArr, key: 'id',
+      oldArr, newArr: normalized, key: 'id',
       postPath: '/users',
-      putPath: (it) => `/users/${it.id}`,
-      delPath: (it) => `/users/${it.id}`,
+      putPath: (it) => `/users/${encodeURIComponent(it.id)}`,
+      delPath: (it) => `/users/${encodeURIComponent(it.id)}`,
     });
   };
 
   const saveCustomers = (newArr) => {
     const oldArr = customersRef.current;
-    setCustomers(newArr); customersRef.current = newArr; bumpTick();
+    const normalized = newArr.map(c => ({ ...c, id: String(c.id ?? '') }));
+    setCustomers(normalized); customersRef.current = normalized; bumpTick();
     syncCollection({
-      oldArr, newArr, key: 'id',
+      oldArr, newArr: normalized, key: 'id',
       postPath: '/customers',
-      putPath: (it) => `/customers/${it.id}`,
-      delPath: (it) => `/customers/${it.id}`,
+      putPath: (it) => `/customers/${encodeURIComponent(it.id)}`,
+      delPath: (it) => `/customers/${encodeURIComponent(it.id)}`,
     });
   };
 
   const saveBills = (newArr) => {
     const oldArr = billsRef.current;
-    setBills(newArr); billsRef.current = newArr; bumpTick();
+    const normalized = newArr.map(b => ({ ...b, id: b.id != null ? String(b.id) : undefined }));
+    setBills(normalized); billsRef.current = normalized; bumpTick();
     // Bills key by billNumber (frontend invariant) — the backend supports
     // upsert / delete by billNumber for exactly this flow.
     syncCollection({
-      oldArr, newArr, key: 'billNumber',
+      oldArr, newArr: normalized, key: 'billNumber',
       postPath: '/bills',
       putPath: (it) => `/bills/number/${encodeURIComponent(it.billNumber)}`,
       delPath: (it) => `/bills/number/${encodeURIComponent(it.billNumber)}`,
