@@ -169,8 +169,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       
       const element = invoiceRef.current;
       
-      // Use the element directly without cloning or modifying
-      // This ensures PDF matches preview exactly
+      // Use the element directly - proper page breaks for multi-page content
       html2pdf()
         .set({
           margin: 0,  // No margins - element already has padding
@@ -191,7 +190,12 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
             orientation: 'portrait',
             compress: true
           },
-          pagebreak: { mode: 'avoid-all' }  // Keep content on single page
+          pagebreak: { 
+            mode: ['avoid-all', 'css', 'legacy'],  // Allow page breaks when needed
+            before: '.page-break-before',
+            after: '.page-break-after',
+            avoid: ['tr', 'td']  // Avoid breaking table rows
+          }
         })
         .from(element)
         .save()
@@ -360,7 +364,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
               <td style={{ ...cell({ padding: '8px', fontSize: '11px' }) }}>{company.ifscCode || 'SBIN0040257'}</td>
             </tr>
             <tr>
-              <td style={{ ...cell({ padding: '8px', fontSize: '11px' }) }}>MICR (</td>
+              <td style={{ ...cell({ padding: '8px', fontSize: '11px' }) }}>MICR</td>
               <td style={{ ...cell({ padding: '8px', fontSize: '11px' }) }}>{company.micrCode || '560002405'}</td>
             </tr>
           </tbody>
