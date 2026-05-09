@@ -439,6 +439,19 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
                 <td style={{ ...cell({ padding: '8px' }) }}></td>
               </tr>
             ))}
+            
+            {/* Enclosed Service Vouchers row */}
+            <tr>
+              <td style={{ ...cell({ padding: '8px 6px' }) }}></td>
+              <td style={{ ...cell({ fontWeight: 'bold', color: '#dc2626', padding: '12px 8px', fontSize: '12px' }) }}>
+                ** Enclosed Service Vouchers
+              </td>
+              <td style={{ ...cell({ padding: '8px' }) }}></td>
+              <td style={{ ...cell({ padding: '8px' }) }}></td>
+              <td style={{ ...cell({ padding: '8px' }) }}></td>
+              <td style={{ ...cell({ padding: '8px' }) }}></td>
+              <td style={{ ...cell({ padding: '8px' }) }}></td>
+            </tr>
           </tbody>
           <tfoot>
             {(() => {
@@ -521,6 +534,19 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
             </tr>
           </tbody>
         </table>
+
+        {/* ── Remarks (if present) ── */}
+        {bill.remarks && bill.remarks.trim() && (
+          <table style={{ ...tbl, marginBottom: '0' }}>
+            <tbody>
+              <tr>
+                <td style={{ ...cell({ padding: '10px', fontSize: '11px', color: '#1e3a8a' }) }}>
+                  <span style={{ fontWeight: 'bold' }}>Remarks:</span> {bill.remarks}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        )}
 
         {/* ── Footer: Terms & Conditions | Signature ── */}
         <table style={tbl}>

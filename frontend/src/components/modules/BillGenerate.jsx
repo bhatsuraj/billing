@@ -82,6 +82,7 @@ export default function BillGenerate() {
   const [billDate, setBillDate]         = useState(editingBill?.date || new Date().toISOString().split('T')[0]);
   const [poNumber, setPoNumber]         = useState(editingBill?.poNumber || '');
   const [poDate, setPoDate]             = useState(editingBill?.poDate || '');
+  const [remarks, setRemarks]           = useState(editingBill?.remarks || '');
   const [billNumber]                    = useState(() => editingBill?.billNumber || generateBillNumber());
   const [previewOpen, setPreviewOpen]   = useState(false);
   const [previewBill, setPreviewBill]   = useState(null);
@@ -220,6 +221,7 @@ export default function BillGenerate() {
     type: billType,
     date: billDate,
     poNumber, poDate,
+    remarks: remarks || '',
     customerId: selectedCustomerId || null,
     customerName:    customer.name      || '',
     customerPhone:   customer.phone     || '',
@@ -448,6 +450,15 @@ export default function BillGenerate() {
                 <input data-testid="po-date-input" type="date" value={poDate} onChange={e => setPoDate(e.target.value)}
                   className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500" />
               </div>
+            </div>
+
+            {/* Remarks Field */}
+            <div className="mt-4">
+              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Remarks (Optional)</label>
+              <textarea data-testid="remarks-input" placeholder="Add any additional notes or remarks..."
+                value={remarks} onChange={e => setRemarks(e.target.value)}
+                rows={3}
+                className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500 resize-none" />
             </div>
           </div>
 
