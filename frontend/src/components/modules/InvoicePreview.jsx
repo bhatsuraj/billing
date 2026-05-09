@@ -122,13 +122,28 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   }, [company.logoUrl]);
 
   const subtotal   = bill.subtotal   ?? (bill.rows || []).reduce((s, r) => s + calcAmount(r), 0);
-  const cgst       = bill.cgst       ?? 0;
-  const sgst       = bill.sgst       ?? 0;
   // Prefer the rate stored on the bill (snapshot at generation), fall back to current company profile
   const cgstRate   = bill.cgstRate ?? parseFloat(company.cgst) ?? 9;
   const sgstRate   = bill.sgstRate ?? parseFloat(company.sgst) ?? 9;
-  const grandTotal = bill.grandTotal ?? bill.total ?? subtotal;
-  const amtWords   = numberToWords(Math.floor(grandTotal));
+  
+  // Calculate tax based on bill type
+  let cgst = 0;
+  let sgst = 0;
+  let grandTotal = subtotal;
+  
+  if (bill.type === 'tax') {
+    // Tax Bill: Calculate CGST and SGST
+    cgst = bill.cgst ?? (subtotal * cgstRate / 100);
+    sgst = bill.sgst ?? (subtotal * sgstRate / 100);
+    grandTotal = bill.grandTotal ?? bill.total ?? (subtotal + cgst + sgst);
+  } else {
+    // Cash Bill: No tax
+    cgst = 0;
+    sgst = 0;
+    grandTotal = bill.grandTotal ?? bill.total ?? subtotal;
+  }
+  
+  const amtWords = numberToWords(Math.floor(grandTotal));
 
   // Render a description with the {LOCATION} placeholder (or the bare location word) highlighted in red.
   // Handles legacy bills (no template) by searching for the stored `location` string and wrapping it.
@@ -150,6 +165,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
     setGeneratingPDF(true);
     import('html2pdf.js').then(({ default: html2pdf }) => {
       const billNum = bill.billNumber?.replace('BILL-', '').replace('EPS', '') || '001';
+      const billType = bill.type === 'tax' ? 'TaxInvoice' : 'CashBill';
       
       const element = invoiceRef.current;
       const clone = element.cloneNode(true);
@@ -184,7 +200,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       html2pdf()
         .set({
           margin: [15, 15, 15, 15],  // 15mm margins
-          filename: `CashBill_${billNum}.pdf`,
+          filename: `${billType}_${billNum}.pdf`,
           image: { type: 'jpeg', quality: 0.98 },
           html2canvas: { 
             scale: 2, 
@@ -265,12 +281,12 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
           justifyContent: 'center'  // Center content vertically
         }}>
 
-        {/* ── Header: CASH BILL Title ── */}
+        {/* ── Header: CASH BILL / TAX INVOICE Title ── */}
         <table style={{ ...tbl, marginBottom: '2mm' }}>
           <tbody>
             <tr>
               <td style={{ ...cell({ textAlign: 'center', fontWeight: 'bold', fontSize: '18px', color: '#2d5016', padding: '8px', letterSpacing: '2px' }) }} colSpan={2}>
-                CASH BILL
+                {bill.type === 'tax' ? 'TAX INVOICE' : 'CASH BILL'}
               </td>
             </tr>
           </tbody>
@@ -438,6 +454,8 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
           <tfoot>
             {(() => {
               const tot = fmtAmt(subtotal);
+              const cg  = fmtAmt(cgst);
+              const sg  = fmtAmt(sgst);
               const gt  = fmtAmt(grandTotal);
               return (
                 <>
@@ -452,6 +470,35 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
                       {tot.ps}
                     </td>
                   </tr>
+                  
+                  {/* Show tax rows only for Tax Bill */}
+                  {bill.type === 'tax' && (
+                    <>
+                      <tr>
+                        <td style={{ ...cell({ textAlign: 'right', background: '#fff9f0', padding: '10px 8px', fontSize: '12px' }) }} colSpan={4}>
+                          CGST {cgstRate}%
+                        </td>
+                        <td style={{ ...cell({ textAlign: 'right', background: '#fff9f0', padding: '10px 8px', fontSize: '12px' }) }}>
+                          {cg.rs}
+                        </td>
+                        <td style={{ ...cell({ textAlign: 'center', background: '#fff9f0', padding: '10px 8px' }) }}>
+                          {cg.ps}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ ...cell({ textAlign: 'right', background: '#fff9f0', padding: '10px 8px', fontSize: '12px' }) }} colSpan={4}>
+                          SGST {sgstRate}%
+                        </td>
+                        <td style={{ ...cell({ textAlign: 'right', background: '#fff9f0', padding: '10px 8px', fontSize: '12px' }) }}>
+                          {sg.rs}
+                        </td>
+                        <td style={{ ...cell({ textAlign: 'center', background: '#fff9f0', padding: '10px 8px' }) }}>
+                          {sg.ps}
+                        </td>
+                      </tr>
+                    </>
+                  )}
+                  
                   <tr>
                     <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#e8f5e9', padding: '10px 8px', fontSize: '13px' }) }} colSpan={4}>
                       GRAND TOTAL
