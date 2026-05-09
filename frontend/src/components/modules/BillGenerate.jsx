@@ -414,7 +414,7 @@ export default function BillGenerate() {
               className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500 mb-3">
               <option value="">— Select a saved customer (or just type below) —</option>
               {customers.map(c => (
-                <option key={c.id} value={String(c.id)}>{c.name} · {c.email}</option>
+                <option key={c.id} value={String(c.id)}>{`${c.name} · ${c.email || ''}`}</option>
               ))}
             </select>
 

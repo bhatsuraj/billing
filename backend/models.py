@@ -151,7 +151,7 @@ class Notification(BaseModel):
 class NotificationCreate(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    userId: str
+    userId: Any  # accept int or str; server coerces to str on write
     type: str
     message: str
     billNumber: Optional[str] = ""

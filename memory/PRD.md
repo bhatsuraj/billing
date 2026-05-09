@@ -1,59 +1,87 @@
-# PRD — Eco Pest Solutions — Billing Software
+# PRD — Eco Pest Solutions Billing Software
 
-## Product Goal
-A full-stack billing software for Eco Pest Solutions to generate professional Tax / Cashless bills, manage customers, get bills approved by Assistant Admins before dispatch, and export bill summaries for accounting.
+## Original Problem Statement
+Clone billing software from `https://github.com/bhatsuraj/Billsoftware.git` (branch `update3`), preview, and continue development. Persist all data to MongoDB instead of localStorage.
 
-## Stack
-- **Frontend**: React 19, Tailwind, shadcn/ui, react-router v7, html2pdf.js, xlsx.
-- **Backend**: FastAPI + MongoDB (currently mostly boilerplate — data persists in `localStorage`).
-- **State**: Central `AppContext.js` with per-user notifications, real-time cross-tab sync via `storage` event.
+## App Type
+Internal full-stack billing/invoicing tool for a pest-control business (Eco Pest Solutions). React frontend + FastAPI backend + MongoDB.
 
-## User Personas
-1. **Superior Admin** — creates customers, services, and bills. Sends bills to Assistant(s) for verification.
-2. **Assistant Admin** — receives verification requests and approves/rejects bills.
+## Core User Personas
+- **Superior Admin** — creates bills, manages customers, company profile, services; can also approve.
+- **Assistant Admin** — receives verification requests, approves/rejects bills.
 
-## Core Features (shipped)
-- ✅ Authentication (demo OTP shown on screen, stored via localStorage).
-- ✅ Customers CRUD with typing-safe form (hoisted `Field` component — no focus loss).
-- ✅ Services catalog with `{LOCATION}` template placeholder.
-- ✅ Bill Generate — Tax / Cashless, per-row Location dropdown (red-highlighted when template requires it), dynamic description substitution, auto-increment `EPS000001` invoice numbering.
-- ✅ Company Profile — editable CGST/SGST rates (0–50%), logo upload, bank details; rates propagate to all new bills.
-- ✅ Invoice Preview — PDF download (html2pdf), print, location word rendered in red, uses bill-snapshotted CGST/SGST rates.
-- ✅ Bill Summary — filters (date, month, customer, type, status) + Export menu with **XLSX and CSV** in exact 7-column layout (Sl No, Month, Bill Date, Invoice No, Company Name, Bill Amount, Bill Status).
-- ✅ Bill Approvals (Assistant-only) — approve/reject with reason, notifies Superior.
-- ✅ **Request Verification workflow** — Superior clicks "Request Verification" in Invoice Preview → multi-select modal lists Assistant Admins → confirm sends notifications. Auto re-notifies assistants when Superior edits a bill that was previously sent for verification.
-- ✅ **Real-time in-app notifications** — bell dropdown with per-user notifications, unread badge, mark-all-read, clear-all, relative timestamps, cross-tab sync, browser Notification API permission request on login.
-- ✅ Full **Dark/Light mode** with persistent toggle (`eco_dark` localStorage + `html.dark` class cascade in `index.css`).
-- ✅ Trilingual (EN / HI / KN) UI via `translations.js`.
+## Core Requirements (built so far)
+1. A4-sized invoice preview that prints/exports to a single A4 PDF (Cash Bill + Tax Invoice variants).
+2. Center-aligned invoice with merged Description column + "Enclosed Service Vouchers" footer.
+3. Optional Remarks field, Cash vs Tax bill type toggle (CGST/SGST auto-calc on Tax bills).
+4. Multi-language (en / hi / kn) and dark-mode support.
+5. OTP-based demo login (OTP visible on screen).
+6. Verification request flow: superior asks selected assistants to verify; in-app + browser notifications.
+7. **MongoDB-backed persistence** for users, customers, bills, services, company profile, notifications.
 
-## Completed in this session (Feb 08, 2026)
-- Fixed JSX text literal unicode escape bug (`\u00b7`, `\u20B9`, `\u2014`, `\u00d7`, `\u2139`, `\u2192` were rendering as literal backslash-u text).
-- Implemented dynamic CGST/SGST consumption from Company Profile into BillGenerate and InvoicePreview (snapshotted on each bill for historic correctness).
-- Added per-row **Location** dropdown column in BillGenerate with 9 options and red highlight when template requires it.
-- Wired `{LOCATION}` template substitution + in-invoice **red-highlighted location word** via `renderDescriptionWithHighlight`.
-- Renamed section title to **Customer / Company Details**.
-- Built new **Notification dropdown** in Header replacing the old pending-count-only bell.
-- Added **Request Verification flow**: renamed "Save Bill" button → "Request Verification" in BillGenerate sidebar; opens a multi-select modal listing **all admins except the current user** (Superior + Assistant). Notifications fire ONLY to the selected admins (no broadcast to everyone).
-- Edit-after-verification notification now goes to BOTH the verifiers AND the original requester (minus the current user) so "the one who sent it" stays informed.
-- Removed legacy "Requests" sidebar item; replaced with **Verification Requests** page that lists bills awaiting current user's review and bills the current user has sent for verification. Sidebar badge shows pending count from this new pool.
-- Added **bill-level Location dropdown** in BillGenerate services header (left of "+ New Service") that cascades to all rows. Individual rows can still override.
-- Added **Delete Service** button alongside "+ New Service" with a styled in-app confirmation modal (no native `window.confirm`).
-- Saved `test_credentials.md` with Superior Admin seed.
-- Initialized Git repository in `/app` for GitHub push compatibility (Feb 08 — fixed user error).
+## Implementation Status
+- ✅ Frontend → MongoDB integration complete via FastAPI REST endpoints.
+- ✅ AppContext loads all data from `/api/*` on mount, mirrors into React state, syncs back via diff-based POST/PUT/DELETE.
+- ✅ Superior admin auto-seeded on backend startup (`test@ecopest.com`).
+- ✅ All `id` fields coerced to strings on both client + server (defense-in-depth against `Date.now()` numeric ids).
+- ✅ Pydantic models use `extra="allow"` so dynamic frontend fields (verification metadata, approval audit, etc.) round-trip cleanly.
+- ✅ A4 invoice layout / PDF export untouched and still renders correctly.
 
-## Backlog (Prioritized)
-- **P1**: Real email verification (SendGrid OTP) — explicitly deferred per user request.
-- **P2**: Migrate `localStorage` state to FastAPI/MongoDB with proper auth tokens.
-- **P2**: Refactor `AppContext.js` (currently monolithic) into smaller domain-scoped providers (users, bills, customers, notifications).
-- **P3**: Admin roles audit log + invoice revision history UI.
-- **P3**: Multi-tenant (serve multiple pest-control businesses under one deployment).
+## Architecture
+```
+/app/
+├── backend/
+│   ├── server.py        # FastAPI app, all /api/* routes, startup auto-seed
+│   ├── models.py        # Pydantic models (extra="allow")
+│   ├── tests/           # pytest regression suite (10/10 pass)
+│   └── .env             # MONGO_URL, DB_NAME
+└── frontend/
+    └── src/
+        ├── context/AppContext.js    # API client + diff-sync + cached state
+        ├── App.js                   # Loaded gate + router
+        ├── pages/                   # LoginPage, RegisterPage, DashboardPage
+        └── components/modules/      # BillGenerate, BillSummary, InvoicePreview, …
+```
 
-## Technical Constraints
-- All backend routes must be prefixed with `/api`.
-- Supervisor manages frontend (3000) and backend (8001); hot-reload handles code changes.
-- MongoDB via `MONGO_URL` / `DB_NAME` from `backend/.env`.
-- Frontend must use `REACT_APP_BACKEND_URL` for API calls.
+## Key API Endpoints
+- `GET/POST/PUT/DELETE /api/users`
+- `GET/POST/PUT/DELETE /api/customers`
+- `GET/POST/PUT/DELETE /api/bills` + `/api/bills/number/{billNumber}` (upsert/delete by user-facing key)
+- `GET/PUT /api/company`
+- `GET/PUT /api/services` (bulk replace)
+- `GET/POST /api/notifications`, `PUT /api/notifications/{id}/read`, `PUT /api/notifications/user/{uid}/read-all`, `DELETE /api/notifications/{uid}`
+- `POST /api/seed` (idempotent superior seed)
 
-## Verification Status
-- Testing agent iteration_4: **95% pass rate**, no critical issues, no minor frontend bugs flagged.
-- All 9 requested features manually verified via screenshot (invoice preview + verification modal + red location highlight).
+## Data Models (key fields)
+- **User**: id, name, email, phone, password, role (`superior`|`assistant`), employeeId, createdAt
+- **Customer**: id, name, phone, email, address, gstNumber, createdAt, createdBy
+- **Bill**: id, billNumber (EPSxxxxxx), type (`cashless`|`tax`), date, customerName, rows[], subtotal, cgst, sgst, grandTotal, status, createdBy, plus dynamic verification/approval fields
+- **CompanyProfile**: name, gstNumber, sacCode, phone, email, website, address, bank details, cgst/sgst rates, logo
+- **Notification**: id, userId, type, title, message, billNumber, link, read, createdAt
+
+## Roadmap (Backlog)
+- **P1**: Server-side atomic bill numbering (avoid duplicate billNumbers under concurrency).
+- **P1**: Real auth (JWT + bcrypt) — currently OTP demo + role-only client check.
+- **P2**: Refactor `server.py` into `/app/backend/routes/` modules.
+- **P2**: Pagination + indexes on bills (date, billNumber, customerId).
+- **P2**: Audit log collection for create/update/delete events.
+- **P3**: PDF batch export (multiple bills → single PDF).
+- **P3**: Optional offline cache + background sync.
+
+## Testing
+- `pytest /app/backend/tests/backend_test.py` — 10/10 pass (covers CRUD + int-id coercion + partial-PUT regressions).
+- E2E (login → add customer → save bill → reload) verified by testing agent (iteration 6).
+
+## Recent Changelog
+- **2026-02-15** — Frontend wired to MongoDB via /api/*; AppContext refactored to diff-sync; loaded gate added; superior auto-seeded on backend startup.
+- **2026-02-15** — Bug fix: int-typed ids from `Date.now()` now coerced to strings server- and client-side; partial PUT on /api/company hardened (name optional with default).
+- **Earlier session** — A4 invoice layout, Cash/Tax toggle, Remarks field, "Enclosed Service Vouchers" footer, MICR fix, html2pdf page-flow fix.
+
+## Known Limitations / Tech Debt
+- OTP login is demo-only (not real OTP delivery).
+- No server-side authentication on /api/* — anyone with the URL can read/write. Add JWT before exposing publicly.
+- Bill numbering is computed client-side (max+1) — race-prone under multi-user load.
+
+## Environment
+- Frontend → `process.env.REACT_APP_BACKEND_URL` (preview URL)
+- Backend → `os.environ['MONGO_URL']`, `os.environ.get('DB_NAME', 'billing_db')`
