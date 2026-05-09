@@ -23,8 +23,11 @@ h1, h2, h3, h4, h5, h6 {
     width: 210mm;
     min-height: 297mm;
     margin: 0;
-    padding: 15mm;
+    padding: 12mm;
     box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
   }
   .no-print { display: none !important; }
 }

@@ -154,15 +154,36 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       const element = invoiceRef.current;
       const clone = element.cloneNode(true);
       
-      // Adjust for PDF
+      // Adjust for PDF - ensure it fits on one page and is centered
       clone.style.padding = '0';
       clone.style.boxShadow = 'none';
-      clone.style.width = '180mm';  // A4 width minus margins (210mm - 15mm * 2)
-      clone.style.minHeight = '267mm';  // A4 height minus margins (297mm - 15mm * 2)
+      clone.style.width = '180mm';  // Content width
+      clone.style.minHeight = 'auto';  // Let content determine height
+      clone.style.maxHeight = '267mm';  // Max height to fit A4
+      clone.style.margin = 'auto';  // Center horizontally
+      clone.style.display = 'flex';
+      clone.style.flexDirection = 'column';
+      clone.style.justifyContent = 'center';  // Center vertically
+      
+      // Reduce spacing slightly for PDF to ensure single page fit
+      const tables = clone.querySelectorAll('table');
+      tables.forEach(table => {
+        table.style.marginBottom = '2mm';
+      });
+      
+      // Reduce cell padding slightly for PDF
+      const cells = clone.querySelectorAll('td');
+      cells.forEach(cell => {
+        const currentPadding = cell.style.padding || '12px';
+        if (currentPadding.includes('px')) {
+          const paddingValue = parseInt(currentPadding);
+          cell.style.padding = `${Math.max(6, paddingValue - 4)}px`;
+        }
+      });
       
       html2pdf()
         .set({
-          margin: [15, 15, 15, 15],  // 15mm margins on all sides
+          margin: [15, 15, 15, 15],  // 15mm margins
           filename: `CashBill_${billNum}.pdf`,
           image: { type: 'jpeg', quality: 0.98 },
           html2canvas: { 
@@ -171,10 +192,16 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
             allowTaint: true, 
             logging: false, 
             backgroundColor: '#ffffff',
-            width: element.scrollWidth,
-            windowWidth: element.scrollWidth
+            windowWidth: 794,  // A4 width in pixels at 96 DPI
+            windowHeight: 1123  // A4 height in pixels at 96 DPI
           },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          jsPDF: { 
+            unit: 'mm', 
+            format: 'a4', 
+            orientation: 'portrait',
+            compress: true
+          },
+          pagebreak: { mode: 'avoid-all' }  // Avoid page breaks
         })
         .from(clone)
         .save()
@@ -227,19 +254,22 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
           minHeight: '297mm',
           maxWidth: '210mm',
           margin: '0 auto',
-          padding: '15mm',
+          padding: '12mm',  // Reduced from 15mm for better fit
           boxSizing: 'border-box',
           fontFamily: 'Arial, sans-serif', 
-          fontSize: '12px',
+          fontSize: '11px',  // Reduced from 12px for better fit
           color: '#000',
-          boxShadow: '0 0 10px rgba(0,0,0,0.1)'
+          boxShadow: '0 0 10px rgba(0,0,0,0.1)',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center'  // Center content vertically
         }}>
 
         {/* ── Header: CASH BILL Title ── */}
-        <table style={{ ...tbl, marginBottom: '0' }}>
+        <table style={{ ...tbl, marginBottom: '2mm' }}>
           <tbody>
             <tr>
-              <td style={{ ...cell({ textAlign: 'center', fontWeight: 'bold', fontSize: '20px', color: '#2d5016', padding: '12px', letterSpacing: '2px' }) }} colSpan={2}>
+              <td style={{ ...cell({ textAlign: 'center', fontWeight: 'bold', fontSize: '18px', color: '#2d5016', padding: '8px', letterSpacing: '2px' }) }} colSpan={2}>
                 CASH BILL
               </td>
             </tr>
@@ -247,18 +277,18 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         </table>
 
         {/* ── Logo + Company Details ── */}
-        <table style={{ ...tbl, marginBottom: '0' }}>
+        <table style={{ ...tbl, marginBottom: '2mm' }}>
           <tbody>
             <tr>
-              <td style={{ ...cell({ width: '20%', textAlign: 'center', verticalAlign: 'middle', padding: '15px' }) }}>
+              <td style={{ ...cell({ width: '20%', textAlign: 'center', verticalAlign: 'middle', padding: '10px' }) }}>
                 {logoSrc && (
                   <img src={logoSrc} alt="Logo" data-pdf-logo
-                    style={{ width: '120px', height: '120px', objectFit: 'contain' }} />
+                    style={{ width: '100px', height: '100px', objectFit: 'contain' }} />
                 )}
               </td>
-              <td style={{ ...cell({ width: '80%', verticalAlign: 'top', padding: '15px' }) }}>
-                <div style={{ fontWeight: 'bold', fontSize: '24px', marginBottom: '8px', color: '#2d5016' }}>ECO PEST SOLUTIONS</div>
-                <div style={{ fontSize: '12px', lineHeight: '1.8' }}>
+              <td style={{ ...cell({ width: '80%', verticalAlign: 'top', padding: '10px' }) }}>
+                <div style={{ fontWeight: 'bold', fontSize: '20px', marginBottom: '6px', color: '#2d5016' }}>ECO PEST SOLUTIONS</div>
+                <div style={{ fontSize: '11px', lineHeight: '1.6' }}>
                   <div><strong>Address:</strong> {company.address || 'No. 281, 3rd Floor, 3rd Main, 4th Cross, B-Block, Vijayanandanagar, Nandini Layout Post, Bangalore-560096.'}</div>
                   <div><strong>Mobile No:</strong> {phones || '9731066971 / 9481566971 / 9663996594'}</div>
                   <div><strong>E Mail ID:</strong> {company.email || 'mge.ecopestsolutions@gmail.com'}</div>
@@ -270,68 +300,68 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         </table>
 
         {/* ── Customer Info (Left) + Invoice Details (Right) ── */}
-        <table style={{ ...tbl, marginBottom: '0' }}>
+        <table style={{ ...tbl, marginBottom: '2mm' }}>
           <tbody>
             <tr>
-              <td style={{ ...cell({ fontWeight: 'bold', width: '50%', background: '#f5f5f5', padding: '10px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ fontWeight: 'bold', width: '50%', background: '#f5f5f5', padding: '8px', fontSize: '12px' }) }}>
                 CUSTOMER NAME & ADDRESS
               </td>
-              <td style={{ ...cell({ fontWeight: 'bold', width: '25%', background: '#f5f5f5', padding: '10px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ fontWeight: 'bold', width: '25%', background: '#f5f5f5', padding: '8px', fontSize: '12px' }) }}>
                 Invoice No:
               </td>
-              <td style={{ ...cell({ width: '25%', background: '#f5f5f5', fontWeight: 'bold', padding: '10px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ width: '25%', background: '#f5f5f5', fontWeight: 'bold', padding: '8px', fontSize: '12px' }) }}>
                 {bill.billNumber}
               </td>
             </tr>
             <tr>
-              <td rowSpan={11} style={{ ...cell({ verticalAlign: 'top', padding: '15px', lineHeight: '1.8' }) }}>
-                <div style={{ fontSize: '13px', marginBottom: '6px' }}><strong>M/S.</strong></div>
-                <div style={{ fontSize: '13px', marginBottom: '10px' }}>{bill.customerName}</div>
+              <td rowSpan={11} style={{ ...cell({ verticalAlign: 'top', padding: '10px', lineHeight: '1.6' }) }}>
+                <div style={{ fontSize: '12px', marginBottom: '4px' }}><strong>M/S.</strong></div>
+                <div style={{ fontSize: '12px', marginBottom: '8px' }}>{bill.customerName}</div>
                 {bill.customerAddress && (
-                  <div style={{ fontSize: '12px' }}>{bill.customerAddress}</div>
+                  <div style={{ fontSize: '11px' }}>{bill.customerAddress}</div>
                 )}
               </td>
-              <td style={{ ...cell({ padding: '10px' }) }}>Invoice Date:</td>
-              <td style={{ ...cell({ padding: '10px' }) }}>{bill.date}</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>Invoice Date:</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>{bill.date}</td>
             </tr>
             <tr>
-              <td style={{ ...cell({ padding: '10px' }) }}>P.O No:</td>
-              <td style={{ ...cell({ padding: '10px' }) }}>{bill.poNumber || ''}</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>P.O No:</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>{bill.poNumber || ''}</td>
             </tr>
             <tr>
-              <td style={{ ...cell({ padding: '10px' }) }}>P O Date:</td>
-              <td style={{ ...cell({ padding: '10px' }) }}>{bill.poDate || ''}</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>P O Date:</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>{bill.poDate || ''}</td>
             </tr>
             <tr>
-              <td style={{ ...cell({ padding: '10px' }) }}>GST No:</td>
-              <td style={{ ...cell({ padding: '10px', fontWeight: 'bold' }) }}>{company.gstNumber}</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>GST No:</td>
+              <td style={{ ...cell({ padding: '8px', fontWeight: 'bold' }) }}>{company.gstNumber}</td>
             </tr>
             <tr>
-              <td style={{ ...cell({ padding: '10px' }) }}>SAC No:</td>
-              <td style={{ ...cell({ padding: '10px', fontWeight: 'bold' }) }}>{company.sacCode}</td>
+              <td style={{ ...cell({ padding: '8px' }) }}>SAC No:</td>
+              <td style={{ ...cell({ padding: '8px', fontWeight: 'bold' }) }}>{company.sacCode}</td>
             </tr>
             <tr>
-              <td colSpan={2} style={{ ...cell({ padding: '10px', fontWeight: 'bold' }) }}>
+              <td colSpan={2} style={{ ...cell({ padding: '8px', fontWeight: 'bold' }) }}>
                 BANK HOLDER – {company.bankHolder || 'ECO PEST SOLUTIONS'}
               </td>
             </tr>
             <tr>
-              <td colSpan={2} style={{ ...cell({ padding: '10px', fontWeight: 'bold' }) }}>
+              <td colSpan={2} style={{ ...cell({ padding: '8px', fontWeight: 'bold' }) }}>
                 BANK NAME – {company.bankName || 'State Bank of India'}
               </td>
             </tr>
             <tr>
-              <td colSpan={2} style={{ ...cell({ padding: '10px', fontWeight: 'bold' }) }}>
+              <td colSpan={2} style={{ ...cell({ padding: '8px', fontWeight: 'bold' }) }}>
                 BANK ACCOUNT NO – {company.bankAccount || '43207089599'}
               </td>
             </tr>
             <tr>
-              <td colSpan={2} style={{ ...cell({ padding: '10px', fontWeight: 'bold' }) }}>
+              <td colSpan={2} style={{ ...cell({ padding: '8px', fontWeight: 'bold' }) }}>
                 IFSC CODE – {company.ifscCode || 'SBIN0040257'}
               </td>
             </tr>
             <tr>
-              <td colSpan={2} style={{ ...cell({ padding: '10px', fontWeight: 'bold' }) }}>
+              <td colSpan={2} style={{ ...cell({ padding: '8px', fontWeight: 'bold' }) }}>
                 MICR CODE - {company.micrCode || '560002405'}
               </td>
             </tr>
@@ -339,31 +369,31 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         </table>
 
         {/* ── Service Table ── */}
-        <table style={{ ...tbl, marginBottom: '0' }}>
+        <table style={{ ...tbl, marginBottom: '2mm' }}>
           <thead>
             <tr style={{ background: '#f0f0f0' }}>
-              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '8%', padding: '12px 8px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '8%', padding: '8px 6px', fontSize: '12px' }) }}>
                 SL<br />No.
               </td>
-              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '52%', padding: '12px 10px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '52%', padding: '8px', fontSize: '12px' }) }}>
                 Description of service
               </td>
-              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '15%', padding: '12px 8px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '15%', padding: '8px 6px', fontSize: '12px' }) }}>
                 No of Visit<br />& Qty
               </td>
-              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '13%', padding: '12px 8px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '13%', padding: '8px 6px', fontSize: '12px' }) }}>
                 Rate Per<br />Visit & Qty
               </td>
-              <td colSpan={2} style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', padding: '12px 8px', fontSize: '13px' }) }}>
+              <td colSpan={2} style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', padding: '8px 6px', fontSize: '12px' }) }}>
                 Amount
               </td>
             </tr>
             <tr style={{ background: '#f0f0f0' }}>
-              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', padding: '8px', fontSize: '12px' }) }} colSpan={4}>
+              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', padding: '6px', fontSize: '11px' }) }} colSpan={4}>
                 PEST CONTROL SERVICE
               </td>
-              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '8%', padding: '8px', fontSize: '12px' }) }}>Rs</td>
-              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '4%', padding: '8px', fontSize: '12px' }) }}>Ps</td>
+              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '8%', padding: '6px', fontSize: '11px' }) }}>Rs</td>
+              <td style={{ ...cell({ fontWeight: 'bold', textAlign: 'center', width: '4%', padding: '6px', fontSize: '11px' }) }}>Ps</td>
             </tr>
           </thead>
           <tbody>
@@ -372,22 +402,22 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
               const visitLabel = row.visitType || row.visits || 'Per Service';
               return (
                 <tr key={idx}>
-                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '12px 8px' }) }}>
+                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '8px 6px' }) }}>
                     {idx + 1}.
                   </td>
-                  <td style={{ ...cell({ verticalAlign: 'top', padding: '12px 10px', lineHeight: '1.6' }) }}>
+                  <td style={{ ...cell({ verticalAlign: 'top', padding: '8px', lineHeight: '1.5' }) }}>
                     {row.description || '—'}
                   </td>
-                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '12px 8px' }) }}>
+                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '8px 6px' }) }}>
                     {visitLabel}
                   </td>
-                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '12px 8px' }) }}>
+                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '8px 6px' }) }}>
                     Rs {(parseFloat(row.rate) || 0).toLocaleString('en-IN')}/-
                   </td>
-                  <td style={{ ...cell({ textAlign: 'right', verticalAlign: 'top', fontWeight: '600', padding: '12px 8px' }) }}>
+                  <td style={{ ...cell({ textAlign: 'right', verticalAlign: 'top', fontWeight: '600', padding: '8px 6px' }) }}>
                     {a.rs}
                   </td>
-                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '12px 8px' }) }}>
+                  <td style={{ ...cell({ textAlign: 'center', verticalAlign: 'top', padding: '8px 6px' }) }}>
                     {a.ps}
                   </td>
                 </tr>
@@ -396,12 +426,12 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
             {/* Empty filler rows */}
             {(bill.rows || []).length < 2 && Array.from({ length: 2 - (bill.rows || []).length }).map((_, i) => (
               <tr key={`empty-${i}`}>
-                <td style={{ ...cell({ height: '50px', padding: '12px 8px' }) }}></td>
-                <td style={{ ...cell({ padding: '12px' }) }}></td>
-                <td style={{ ...cell({ padding: '12px' }) }}></td>
-                <td style={{ ...cell({ padding: '12px' }) }}></td>
-                <td style={{ ...cell({ padding: '12px' }) }}></td>
-                <td style={{ ...cell({ padding: '12px' }) }}></td>
+                <td style={{ ...cell({ height: '40px', padding: '8px 6px' }) }}></td>
+                <td style={{ ...cell({ padding: '8px' }) }}></td>
+                <td style={{ ...cell({ padding: '8px' }) }}></td>
+                <td style={{ ...cell({ padding: '8px' }) }}></td>
+                <td style={{ ...cell({ padding: '8px' }) }}></td>
+                <td style={{ ...cell({ padding: '8px' }) }}></td>
               </tr>
             ))}
           </tbody>
@@ -412,24 +442,24 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
               return (
                 <>
                   <tr>
-                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#f9f9f9', padding: '14px 8px', fontSize: '14px' }) }} colSpan={4}>
+                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#f9f9f9', padding: '10px 8px', fontSize: '13px' }) }} colSpan={4}>
                       TOTAL
                     </td>
-                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#f9f9f9', padding: '14px 8px', fontSize: '14px' }) }}>
+                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#f9f9f9', padding: '10px 8px', fontSize: '13px' }) }}>
                       {tot.rs}
                     </td>
-                    <td style={{ ...cell({ textAlign: 'center', fontWeight: 'bold', background: '#f9f9f9', padding: '14px 8px' }) }}>
+                    <td style={{ ...cell({ textAlign: 'center', fontWeight: 'bold', background: '#f9f9f9', padding: '10px 8px' }) }}>
                       {tot.ps}
                     </td>
                   </tr>
                   <tr>
-                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#e8f5e9', padding: '14px 8px', fontSize: '14px' }) }} colSpan={4}>
+                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#e8f5e9', padding: '10px 8px', fontSize: '13px' }) }} colSpan={4}>
                       GRAND TOTAL
                     </td>
-                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#e8f5e9', padding: '14px 8px', fontSize: '14px' }) }}>
+                    <td style={{ ...cell({ textAlign: 'right', fontWeight: 'bold', background: '#e8f5e9', padding: '10px 8px', fontSize: '13px' }) }}>
                       {gt.rs}
                     </td>
-                    <td style={{ ...cell({ textAlign: 'center', fontWeight: 'bold', background: '#e8f5e9', padding: '14px 8px' }) }}>
+                    <td style={{ ...cell({ textAlign: 'center', fontWeight: 'bold', background: '#e8f5e9', padding: '10px 8px' }) }}>
                       {gt.ps}
                     </td>
                   </tr>
@@ -440,10 +470,10 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         </table>
 
         {/* ── Amount in Words ── */}
-        <table style={{ ...tbl, marginBottom: '0' }}>
+        <table style={{ ...tbl, marginBottom: '2mm' }}>
           <tbody>
             <tr>
-              <td style={{ ...cell({ fontWeight: 'bold', padding: '14px', fontSize: '13px' }) }}>
+              <td style={{ ...cell({ fontWeight: 'bold', padding: '10px', fontSize: '12px' }) }}>
                 Total Amount In Words: <span style={{ fontWeight: 'normal' }}>{amtWords} Only</span>
               </td>
             </tr>
@@ -454,19 +484,19 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         <table style={tbl}>
           <tbody>
             <tr>
-              <td style={{ ...cell({ width: '60%', verticalAlign: 'top', padding: '14px' }) }}>
-                <div style={{ fontWeight: 'bold', marginBottom: '8px', textDecoration: 'underline', fontSize: '13px' }}>
+              <td style={{ ...cell({ width: '60%', verticalAlign: 'top', padding: '10px' }) }}>
+                <div style={{ fontWeight: 'bold', marginBottom: '6px', textDecoration: 'underline', fontSize: '12px' }}>
                   Terms & Conditions
                 </div>
                 {TERMS.map((t, i) => (
-                  <div key={i} style={{ marginBottom: '4px', fontSize: '11px', lineHeight: '1.6' }}>{t}</div>
+                  <div key={i} style={{ marginBottom: '3px', fontSize: '10px', lineHeight: '1.5' }}>{t}</div>
                 ))}
               </td>
-              <td style={{ ...cell({ width: '40%', textAlign: 'center', verticalAlign: 'bottom', padding: '14px' }) }}>
-                <div style={{ fontWeight: 'bold', marginBottom: '60px', fontSize: '13px' }}>
+              <td style={{ ...cell({ width: '40%', textAlign: 'center', verticalAlign: 'bottom', padding: '10px' }) }}>
+                <div style={{ fontWeight: 'bold', marginBottom: '50px', fontSize: '12px' }}>
                   For Eco Pest Solutions
                 </div>
-                <div style={{ borderTop: '1px solid #000', paddingTop: '8px', fontWeight: 'bold', fontSize: '12px' }}>
+                <div style={{ borderTop: '1px solid #000', paddingTop: '6px', fontWeight: 'bold', fontSize: '11px' }}>
                   Authorized Signature
                 </div>
               </td>
