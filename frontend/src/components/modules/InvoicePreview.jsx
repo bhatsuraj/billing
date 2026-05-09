@@ -168,48 +168,22 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       const billType = bill.type === 'tax' ? 'TaxInvoice' : 'CashBill';
       
       const element = invoiceRef.current;
-      const clone = element.cloneNode(true);
       
-      // Adjust for PDF - ensure it fits on one page and is centered
-      clone.style.padding = '0';
-      clone.style.boxShadow = 'none';
-      clone.style.width = '180mm';  // Content width
-      clone.style.minHeight = 'auto';  // Let content determine height
-      clone.style.maxHeight = '267mm';  // Max height to fit A4
-      clone.style.margin = 'auto';  // Center horizontally
-      clone.style.display = 'flex';
-      clone.style.flexDirection = 'column';
-      clone.style.justifyContent = 'center';  // Center vertically
-      
-      // Reduce spacing slightly for PDF to ensure single page fit
-      const tables = clone.querySelectorAll('table');
-      tables.forEach(table => {
-        table.style.marginBottom = '2mm';
-      });
-      
-      // Reduce cell padding slightly for PDF
-      const cells = clone.querySelectorAll('td');
-      cells.forEach(cell => {
-        const currentPadding = cell.style.padding || '12px';
-        if (currentPadding.includes('px')) {
-          const paddingValue = parseInt(currentPadding);
-          cell.style.padding = `${Math.max(6, paddingValue - 4)}px`;
-        }
-      });
-      
+      // Use the element directly without cloning or modifying
+      // This ensures PDF matches preview exactly
       html2pdf()
         .set({
-          margin: [15, 15, 15, 15],  // 15mm margins
+          margin: 0,  // No margins - element already has padding
           filename: `${billType}_${billNum}.pdf`,
           image: { type: 'jpeg', quality: 0.98 },
           html2canvas: { 
-            scale: 2, 
+            scale: 2,  // High quality
             useCORS: true, 
             allowTaint: true, 
             logging: false, 
             backgroundColor: '#ffffff',
-            windowWidth: 794,  // A4 width in pixels at 96 DPI
-            windowHeight: 1123  // A4 height in pixels at 96 DPI
+            windowWidth: element.scrollWidth,
+            windowHeight: element.scrollHeight
           },
           jsPDF: { 
             unit: 'mm', 
@@ -217,9 +191,9 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
             orientation: 'portrait',
             compress: true
           },
-          pagebreak: { mode: 'avoid-all' }  // Avoid page breaks
+          pagebreak: { mode: 'avoid-all' }  // Keep content on single page
         })
-        .from(clone)
+        .from(element)
         .save()
         .then(() => setGeneratingPDF(false))
         .catch(err => {
