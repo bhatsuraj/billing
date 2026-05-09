@@ -12,7 +12,20 @@ const ProtectedRoute = ({ children }) => {
 };
 
 function AppRoutes() {
-  const { currentUser } = useApp();
+  const { currentUser, loaded } = useApp();
+
+  // Wait for the initial MongoDB load so synchronous getX() reads have data.
+  if (!loaded) {
+    return (
+      <div data-testid="app-loading" className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="w-12 h-12 border-4 border-green-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <p className="text-slate-600 text-sm">Loading data from database…</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <BrowserRouter>
       <Routes>

@@ -1,4 +1,13 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import axios from 'axios';
+
+// ---------------------------------------------------------------------------
+// API client — single base URL pulled from .env. All persistence flows through
+// the FastAPI backend → MongoDB.  React state mirrors the backend so existing
+// synchronous getX() / saveX() signatures continue to work for components.
+// ---------------------------------------------------------------------------
+const API_BASE = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const api = axios.create({ baseURL: API_BASE, timeout: 30000 });
 
 export const DEFAULT_COMPANY = {
   name: 'ECO PEST SOLUTIONS',
@@ -25,8 +34,7 @@ export const LOCATION_OPTIONS = [
   'Apartment', 'Home', 'Industry', 'Factory', 'College', 'Office', 'Hotel', 'Restaurant', 'Other',
 ];
 
-// Default services with {LOCATION} placeholder support — when picked, description is
-// auto-rendered using the row's selected location, and the location word is highlighted on the invoice.
+// Default services with {LOCATION} placeholder support
 const DEFAULT_SERVICES = [
   { id: '1', name: 'Fumigation Treatment for Wooden Pallets', description: 'Fumigation Treatment for Wooden Pallets carried out at your {LOCATION} premises.', descriptionTemplate: 'Fumigation Treatment for Wooden Pallets carried out at your {LOCATION} premises.' },
   { id: '2', name: 'General Disinfestation Service for Bedbug Control', description: 'General Disinfestation Service carried out at your entire {LOCATION} premises for Bedbug control.', descriptionTemplate: 'General Disinfestation Service carried out at your entire {LOCATION} premises for Bedbug control.' },
@@ -54,97 +62,203 @@ const DEFAULT_SERVICES = [
 
 const AppContext = createContext(null);
 
-const SEED_USERS = [
-  { id: 1701000000001, name: 'Superior Admin', email: 'test@ecopest.com', phone: '9876543210',
-    role: 'superior', employeeId: 'ECO001', createdAt: '2026-02-01T00:00:00.000Z' },
-];
-
-// Browser Notification API helper — best effort, never blocks app
 const pushBrowserNotif = (title, body) => {
   try {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission === 'granted') {
-      // Avoid noisy duplicates: tag by title to replace previous
       new Notification(title, { body, tag: title, icon: '/favicon.ico' });
     }
-  } catch (e) { /* swallow */ }
+  } catch { /* swallow */ }
+};
+
+// Deep equality good enough for our diffing — JSON-stringify is fine since
+// our payloads are pure JSON (no Dates / Maps / Sets / functions).
+const sameDoc = (a, b) => {
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
 };
 
 export const AppProvider = ({ children }) => {
-  // Seed: ensure ONLY the Superior exists on a fresh app.
-  useEffect(() => {
-    const SEED_VERSION = 'v3-eps-numbering';
-    const currentVersion = localStorage.getItem('eco_seed_version');
-    let users = [];
-    try { users = JSON.parse(localStorage.getItem('eco_users') || '[]'); } catch { users = []; }
+  // ── React state mirrors MongoDB ──────────────────────────────────────
+  const [users, setUsers] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [bills, setBills] = useState([]);
+  const [services, setServices] = useState(DEFAULT_SERVICES);
+  const [companyProfile, setCompanyProfile] = useState(DEFAULT_COMPANY);
+  const [notificationsByUser, setNotificationsByUser] = useState({});
+  const [loaded, setLoaded] = useState(false);
 
-    if (currentVersion !== SEED_VERSION) {
-      const cleaned = users.filter(u => u.email !== 'assistant@ecopest.com' && u.id !== 1701000000002);
-      const hasSuperior = cleaned.find(u => u.email === 'test@ecopest.com');
-      if (!hasSuperior) cleaned.push(SEED_USERS[0]);
-      localStorage.setItem('eco_users', JSON.stringify(cleaned));
-      localStorage.setItem('eco_seed_version', SEED_VERSION);
-      // Also force services refresh to pick up new {LOCATION} templates
-      try {
-        const old = JSON.parse(localStorage.getItem('eco_services') || '[]');
-        const hasTemplates = old.length > 0 && old.some(s => s.descriptionTemplate);
-        if (!hasTemplates) localStorage.removeItem('eco_services');
-      } catch { /* ignore */ }
-    } else {
-      const hasSuperior = users.find(u => u.email === 'test@ecopest.com');
-      if (!hasSuperior) {
-        users.push(SEED_USERS[0]);
-        localStorage.setItem('eco_users', JSON.stringify(users));
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Refs hold the *latest* state synchronously so getX() never returns stale
+  // data (React state updates are async — refs let us read immediately after
+  // a setX call, which several callers rely on).
+  const usersRef     = useRef([]);
+  const customersRef = useRef([]);
+  const billsRef     = useRef([]);
+  const servicesRef  = useRef(DEFAULT_SERVICES);
+  const companyRef   = useRef(DEFAULT_COMPANY);
+  const notifsRef    = useRef({});
+
+  useEffect(() => { usersRef.current = users; }, [users]);
+  useEffect(() => { customersRef.current = customers; }, [customers]);
+  useEffect(() => { billsRef.current = bills; }, [bills]);
+  useEffect(() => { servicesRef.current = services; }, [services]);
+  useEffect(() => { companyRef.current = companyProfile; }, [companyProfile]);
+  useEffect(() => { notificationsByUser; notifsRef.current = notificationsByUser; }, [notificationsByUser]);
 
   const [currentUser, setCurrentUser] = useState(() => {
     try { return JSON.parse(localStorage.getItem('eco_current_user')); } catch { return null; }
   });
   const [language, setLanguage] = useState(() => localStorage.getItem('eco_language') || 'en');
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('eco_dark') === 'true');
-  // Global tick that bumps whenever bills/users/customers/notifications change
   const [tick, setTick] = useState(0);
   const bumpTick = useCallback(() => setTick(t => t + 1), []);
 
-  // ── LocalStorage helpers ──────────────────────────────────────────────
-  const getUsers     = () => { try { return JSON.parse(localStorage.getItem('eco_users') || '[]'); }     catch { return []; } };
-  const saveUsers    = (u) => { localStorage.setItem('eco_users', JSON.stringify(u)); bumpTick(); };
+  // ── Initial load: pull everything from the API ────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        // Ensure superior admin exists in MongoDB (idempotent on backend)
+        await api.post('/seed').catch(() => {});
 
-  const getCustomers = () => { try { return JSON.parse(localStorage.getItem('eco_customers') || '[]'); } catch { return []; } };
-  const saveCustomers= (c) => { localStorage.setItem('eco_customers', JSON.stringify(c)); bumpTick(); };
+        const [u, c, b, s, comp] = await Promise.all([
+          api.get('/users').then(r => r.data).catch(() => []),
+          api.get('/customers').then(r => r.data).catch(() => []),
+          api.get('/bills').then(r => r.data).catch(() => []),
+          api.get('/services').then(r => r.data).catch(() => []),
+          api.get('/company').then(r => r.data).catch(() => null),
+        ]);
+        if (cancelled) return;
 
-  const getBills     = () => { try { return JSON.parse(localStorage.getItem('eco_bills') || '[]'); }     catch { return []; } };
-  const saveBills    = (b) => { localStorage.setItem('eco_bills', JSON.stringify(b)); bumpTick(); };
+        setUsers(Array.isArray(u) ? u : []);
+        setCustomers(Array.isArray(c) ? c : []);
+        setBills(Array.isArray(b) ? b : []);
 
-  const getRequests  = () => { try { return JSON.parse(localStorage.getItem('eco_requests') || '[]'); }  catch { return []; } };
-  const saveRequests = (r) => { localStorage.setItem('eco_requests', JSON.stringify(r)); bumpTick(); };
+        // Seed default services on first run
+        if (Array.isArray(s) && s.length === 0) {
+          await api.put('/services', DEFAULT_SERVICES).catch(() => {});
+          setServices(DEFAULT_SERVICES);
+        } else if (Array.isArray(s)) {
+          setServices(s);
+        }
 
-  const getServices  = () => {
-    try { const s = localStorage.getItem('eco_services'); return s ? JSON.parse(s) : DEFAULT_SERVICES; }
-    catch { return DEFAULT_SERVICES; }
+        if (comp && comp.name) {
+          // Merge with DEFAULT_COMPANY so legacy phone1/phone2/phone3 fields used
+          // by the invoice template remain populated even if backend stores them flat.
+          setCompanyProfile({ ...DEFAULT_COMPANY, ...comp });
+        }
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load notifications for current user when they log in
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let cancelled = false;
+    api.get(`/notifications/${currentUser.id}`)
+      .then(r => {
+        if (cancelled) return;
+        setNotificationsByUser(prev => ({ ...prev, [String(currentUser.id)]: r.data || [] }));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentUser?.id]);
+
+  // ── Synchronous getters (read from refs → always up-to-date) ─────────
+  const getUsers     = () => usersRef.current;
+  const getCustomers = () => customersRef.current;
+  const getBills     = () => billsRef.current;
+  const getServices  = () => servicesRef.current;
+  const getCompanyProfile = () => ({ ...DEFAULT_COMPANY, ...companyRef.current });
+
+  // ── Diff-based save helpers ──────────────────────────────────────────
+  const syncCollection = async ({ oldArr, newArr, key, postPath, putPath, delPath, mapToCreate }) => {
+    const oldByKey = new Map(oldArr.map(item => [String(item[key]), item]));
+    const newByKey = new Map(newArr.map(item => [String(item[key]), item]));
+
+    const tasks = [];
+
+    // Deletes
+    for (const [k, oldItem] of oldByKey) {
+      if (!newByKey.has(k)) {
+        tasks.push(api.delete(delPath(oldItem)).catch(err => console.warn('delete failed', err)));
+      }
+    }
+    // Inserts + updates
+    for (const [k, newItem] of newByKey) {
+      const oldItem = oldByKey.get(k);
+      if (!oldItem) {
+        const payload = mapToCreate ? mapToCreate(newItem) : newItem;
+        tasks.push(api.post(postPath, payload).catch(err => console.warn('create failed', err)));
+      } else if (!sameDoc(oldItem, newItem)) {
+        const payload = mapToCreate ? mapToCreate(newItem) : newItem;
+        tasks.push(api.put(putPath(newItem), payload).catch(err => console.warn('update failed', err)));
+      }
+    }
+    await Promise.all(tasks);
   };
-  const saveServices = (s) => { localStorage.setItem('eco_services', JSON.stringify(s)); bumpTick(); };
 
-  const getCompanyProfile = () => {
-    try { const c = localStorage.getItem('eco_company'); return c ? { ...DEFAULT_COMPANY, ...JSON.parse(c) } : DEFAULT_COMPANY; }
-    catch { return DEFAULT_COMPANY; }
+  const saveUsers = (newArr) => {
+    const oldArr = usersRef.current;
+    setUsers(newArr); usersRef.current = newArr; bumpTick();
+    syncCollection({
+      oldArr, newArr, key: 'id',
+      postPath: '/users',
+      putPath: (it) => `/users/${it.id}`,
+      delPath: (it) => `/users/${it.id}`,
+    });
   };
-  const saveCompanyProfile = (c) => { localStorage.setItem('eco_company', JSON.stringify(c)); bumpTick(); };
 
-  // ── Notifications ─────────────────────────────────────────────────────
-  // Stored as { [userId]: [ { id, type, title, message, billNumber, link, read, createdAt } ] }
-  const getAllNotifications = () => {
-    try { return JSON.parse(localStorage.getItem('eco_notifications') || '{}'); } catch { return {}; }
+  const saveCustomers = (newArr) => {
+    const oldArr = customersRef.current;
+    setCustomers(newArr); customersRef.current = newArr; bumpTick();
+    syncCollection({
+      oldArr, newArr, key: 'id',
+      postPath: '/customers',
+      putPath: (it) => `/customers/${it.id}`,
+      delPath: (it) => `/customers/${it.id}`,
+    });
   };
-  const saveAllNotifications = (all) => { localStorage.setItem('eco_notifications', JSON.stringify(all)); bumpTick(); };
 
+  const saveBills = (newArr) => {
+    const oldArr = billsRef.current;
+    setBills(newArr); billsRef.current = newArr; bumpTick();
+    // Bills key by billNumber (frontend invariant) — the backend supports
+    // upsert / delete by billNumber for exactly this flow.
+    syncCollection({
+      oldArr, newArr, key: 'billNumber',
+      postPath: '/bills',
+      putPath: (it) => `/bills/number/${encodeURIComponent(it.billNumber)}`,
+      delPath: (it) => `/bills/number/${encodeURIComponent(it.billNumber)}`,
+    });
+  };
+
+  const saveServices = (newArr) => {
+    setServices(newArr); servicesRef.current = newArr; bumpTick();
+    api.put('/services', newArr).catch(err => console.warn('services save failed', err));
+  };
+
+  const saveCompanyProfile = (profile) => {
+    const cleaned = { ...profile };
+    setCompanyProfile({ ...DEFAULT_COMPANY, ...cleaned });
+    companyRef.current = { ...DEFAULT_COMPANY, ...cleaned };
+    bumpTick();
+    api.put('/company', cleaned).catch(err => console.warn('company save failed', err));
+  };
+
+  // Stub for legacy verification-requests collection (no component uses it now)
+  const getRequests = () => [];
+  const saveRequests = () => {};
+
+  // ── Notifications (per-user, persisted to MongoDB) ────────────────────
   const getNotifications = (userId) => {
     if (!userId) return [];
-    const all = getAllNotifications();
-    return (all[String(userId)] || []).slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const list = notifsRef.current[String(userId)] || [];
+    return list.slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   };
 
   const getUnreadCount = (userId) => getNotifications(userId).filter(n => !n.read).length;
@@ -152,92 +266,108 @@ export const AppProvider = ({ children }) => {
   const addNotificationFor = (userIds, notif) => {
     const ids = (Array.isArray(userIds) ? userIds : [userIds]).map(String).filter(Boolean);
     if (!ids.length) return;
-    const all = getAllNotifications();
     const ts = new Date().toISOString();
-    const base = { id: `n_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, read: false, createdAt: ts, ...notif };
+    const baseId = `n_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const updates = { ...notifsRef.current };
+    const apiCalls = [];
     ids.forEach(uid => {
-      const list = all[uid] || [];
-      list.unshift({ ...base, id: `${base.id}_${uid}` });
-      all[uid] = list.slice(0, 100);  // cap at 100 per user
+      const id = `${baseId}_${uid}`;
+      const item = {
+        id,
+        userId: uid,
+        type: notif.type || 'info',
+        title: notif.title || 'Notification',
+        message: notif.message || '',
+        billNumber: notif.billNumber || '',
+        link: notif.link || '',
+        read: false,
+        createdAt: ts,
+      };
+      const list = updates[uid] || [];
+      updates[uid] = [item, ...list].slice(0, 100);
+      apiCalls.push(api.post('/notifications', item).catch(err => console.warn('notif failed', err)));
     });
-    saveAllNotifications(all);
-    // Push browser notification IF current user is one of the recipients
+    notifsRef.current = updates;
+    setNotificationsByUser(updates);
+    Promise.all(apiCalls);
+
     if (currentUser && ids.includes(String(currentUser.id))) {
-      pushBrowserNotif(base.title || 'Notification', base.message || '');
+      pushBrowserNotif(notif.title || 'Notification', notif.message || '');
     }
   };
 
   const markAllRead = (userId) => {
-    const all = getAllNotifications();
-    const list = all[String(userId)] || [];
-    all[String(userId)] = list.map(n => ({ ...n, read: true }));
-    saveAllNotifications(all);
+    const uid = String(userId);
+    const list = notifsRef.current[uid] || [];
+    const updated = list.map(n => ({ ...n, read: true }));
+    const next = { ...notifsRef.current, [uid]: updated };
+    notifsRef.current = next;
+    setNotificationsByUser(next);
+    api.put(`/notifications/user/${uid}/read-all`).catch(() => {});
   };
 
   const clearNotifications = (userId) => {
-    const all = getAllNotifications();
-    delete all[String(userId)];
-    saveAllNotifications(all);
+    const uid = String(userId);
+    const next = { ...notifsRef.current };
+    delete next[uid];
+    notifsRef.current = next;
+    setNotificationsByUser(next);
+    api.delete(`/notifications/${uid}`).catch(() => {});
   };
 
-  // ── Auth ──────────────────────────────────────────────────────────────
+  // ── Auth (session-only via localStorage; user records live in MongoDB) ──
   const login  = (user) => {
     setCurrentUser(user);
     localStorage.setItem('eco_current_user', JSON.stringify(user));
-    // Ask for browser notification permission on login (best-effort, non-blocking)
     try {
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
         Notification.requestPermission().catch(() => {});
       }
     } catch { /* ignore */ }
   };
-  const logout = ()     => { setCurrentUser(null); localStorage.removeItem('eco_current_user'); };
+  const logout = () => { setCurrentUser(null); localStorage.removeItem('eco_current_user'); };
 
   const updateCurrentUser = (updates) => {
     const updated = { ...currentUser, ...updates };
     setCurrentUser(updated);
     localStorage.setItem('eco_current_user', JSON.stringify(updated));
-    const users = getUsers();
-    saveUsers(users.map(u => String(u.id) === String(updated.id) ? updated : u));
+    const list = usersRef.current;
+    saveUsers(list.map(u => String(u.id) === String(updated.id) ? { ...u, ...updates } : u));
   };
 
   // ── Role helpers ──────────────────────────────────────────────────────
   const isSuperior  = () => currentUser?.role === 'superior';
   const isAssistant = () => currentUser?.role === 'assistant';
-  const isFirstUser = () => getUsers().length === 0;
-  const getAssistants = () => getUsers().filter(u => u.role === 'assistant');
+  const isFirstUser = () => usersRef.current.length === 0;
+  const getAssistants = () => usersRef.current.filter(u => u.role === 'assistant');
 
   // ── Bill numbering — EPS000001 format ────────────────────────────────
   const generateBillNumber = () => {
-    const bills = getBills();
-    const nums = bills
+    const nums = billsRef.current
       .map(b => parseInt(String(b.billNumber || '').replace(/\D/g, ''), 10))
       .filter(n => !isNaN(n));
     const next = nums.length ? Math.max(...nums) + 1 : 1;
     return `EPS${String(next).padStart(6, '0')}`;
   };
 
-  const getBillByNumber = (billNumber) => {
-    return getBills().find(b => b.billNumber === billNumber) || null;
-  };
+  const getBillByNumber = (billNumber) =>
+    billsRef.current.find(b => b.billNumber === billNumber) || null;
 
   // ── Verification helpers ──────────────────────────────────────────────
-  // Bills where the given user is listed as a verifier (received the request)
   const getVerificationRequestsFor = (userId) => {
     if (!userId) return [];
     const uid = String(userId);
-    return getBills().filter(b => (b.verificationRequestedTo || []).map(String).includes(uid));
+    return billsRef.current.filter(b => (b.verificationRequestedTo || []).map(String).includes(uid));
   };
-  // Bills the given user sent out for verification (as requester)
   const getVerificationRequestsSentBy = (userId) => {
     if (!userId) return [];
-    return getBills().filter(b => String(b.verificationRequestedById) === String(userId));
+    return billsRef.current.filter(b => String(b.verificationRequestedById) === String(userId));
   };
-  // Count of *pending* verifications for a user (both sent + received) — used for Sidebar badge
   const getPendingVerificationsCount = (userId) => {
     if (!userId) return 0;
     const uid = String(userId);
-    return getBills().filter(b => {
+    return billsRef.current.filter(b => {
       const status = b.status || 'pending';
       if (status !== 'pending') return false;
       const requestedTo = (b.verificationRequestedTo || []).map(String);
@@ -247,16 +377,15 @@ export const AppProvider = ({ children }) => {
   };
 
   // ── Approval helpers (with notifications) ───────────────────────────
-  const getPendingBillsCount = () => getBills().filter(b => b.status === 'pending').length;
+  const getPendingBillsCount = () => billsRef.current.filter(b => b.status === 'pending').length;
 
   const approveBill = (billNumber) => {
-    const bills = getBills();
-    const target = bills.find(b => b.billNumber === billNumber);
-    saveBills(bills.map(b => b.billNumber === billNumber
+    const list = billsRef.current;
+    const target = list.find(b => b.billNumber === billNumber);
+    saveBills(list.map(b => b.billNumber === billNumber
       ? { ...b, status: 'approved', approvedBy: currentUser?.name, approvedById: currentUser?.id, approvedAt: new Date().toISOString() }
       : b
     ));
-    // Notify the bill creator (Superior)
     if (target?.createdById) {
       addNotificationFor([target.createdById], {
         type: 'bill_approved',
@@ -269,9 +398,9 @@ export const AppProvider = ({ children }) => {
   };
 
   const rejectBill = (billNumber, reason = '') => {
-    const bills = getBills();
-    const target = bills.find(b => b.billNumber === billNumber);
-    saveBills(bills.map(b => b.billNumber === billNumber
+    const list = billsRef.current;
+    const target = list.find(b => b.billNumber === billNumber);
+    saveBills(list.map(b => b.billNumber === billNumber
       ? { ...b, status: 'rejected', rejectedBy: currentUser?.name, rejectedById: currentUser?.id, rejectedAt: new Date().toISOString(), rejectReason: reason }
       : b
     ));
@@ -286,11 +415,9 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  // ── Verification request: superior asks specific assistants to verify ────
-  // Returns the updated bill. `reason` is an optional free-text note shown to recipients.
   const requestVerification = (billNumber, assistantUserIds, reason = '') => {
-    const bills = getBills();
-    const target = bills.find(b => b.billNumber === billNumber);
+    const list = billsRef.current;
+    const target = list.find(b => b.billNumber === billNumber);
     if (!target) return null;
     const ids = (assistantUserIds || []).map(String);
     const updated = {
@@ -301,7 +428,7 @@ export const AppProvider = ({ children }) => {
       verificationRequestedById: currentUser?.id || null,
       verificationReason: (reason || '').trim(),
     };
-    saveBills(bills.map(b => b.billNumber === billNumber ? updated : b));
+    saveBills(list.map(b => b.billNumber === billNumber ? updated : b));
     const reasonLine = updated.verificationReason ? ` Reason: "${updated.verificationReason}".` : '';
     addNotificationFor(ids, {
       type: 'verification_request',
@@ -313,16 +440,11 @@ export const AppProvider = ({ children }) => {
     return updated;
   };
 
-  // ── Notify on edit-after-verification ──────────────────────────────────
-  // Notifies BOTH the assistants who were asked to verify AND the Superior who sent the request,
-  // except the current user (the one performing the edit). This way "the one who sent it" always gets
-  // an update, and the assistants who were reviewing get re-alerted to re-review.
   const notifyEditAfterVerification = (bill) => {
     if (!bill) return;
     const currentId = currentUser?.id ? String(currentUser.id) : '';
     const toIds     = (bill.verificationRequestedTo || []).map(String);
     const senderId  = bill.verificationRequestedById ? String(bill.verificationRequestedById) : '';
-    // Dedupe + drop self
     const recipients = Array.from(new Set([...toIds, senderId].filter(Boolean)))
       .filter(id => id !== currentId);
     if (recipients.length === 0) return;
@@ -335,7 +457,6 @@ export const AppProvider = ({ children }) => {
     });
   };
 
-  // Notify on new bill creation (assistants) — used for real-time approval queue
   const notifyNewBillPending = (bill) => {
     const assistantIds = getAssistants().map(a => a.id);
     if (assistantIds.length === 0) return;
@@ -348,32 +469,6 @@ export const AppProvider = ({ children }) => {
     });
   };
 
-  // ── Cross-tab real-time sync via storage event ────────────────────────
-  useEffect(() => {
-    const onStorage = (e) => {
-      if (!e.key) return;
-      // Re-render on any of our keys changing in another tab
-      if (e.key.startsWith('eco_')) {
-        bumpTick();
-        // If notifications updated, push a desktop notif for the latest one (this user only)
-        if (e.key === 'eco_notifications' && currentUser) {
-          try {
-            const before = JSON.parse(e.oldValue || '{}');
-            const after  = JSON.parse(e.newValue || '{}');
-            const beforeList = before[String(currentUser.id)] || [];
-            const afterList  = after[String(currentUser.id)]  || [];
-            if (afterList.length > beforeList.length) {
-              const latest = afterList[0];
-              if (latest && !latest.read) pushBrowserNotif(latest.title || 'Notification', latest.message || '');
-            }
-          } catch { /* ignore parse errors */ }
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [currentUser, bumpTick]);
-
   // ── Effects ───────────────────────────────────────────────────────────
   useEffect(() => { localStorage.setItem('eco_language', language); }, [language]);
   useEffect(() => {
@@ -384,6 +479,7 @@ export const AppProvider = ({ children }) => {
 
   return (
     <AppContext.Provider value={{
+      loaded,
       currentUser, login, logout, updateCurrentUser,
       language, setLanguage,
       darkMode, setDarkMode,

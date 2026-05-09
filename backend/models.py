@@ -1,35 +1,44 @@
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List, Optional
+from typing import List, Optional, Any
 from datetime import datetime
+
+
+# ---------------------------------------------------------------------------
+# NOTE: We use `extra="allow"` on persisted models so dynamic fields added by
+# the frontend (verification metadata, approval audit fields, custom flags,
+# etc.) round-trip through the API without being silently dropped.
+# ---------------------------------------------------------------------------
 
 
 # User Models
 class User(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    
+    model_config = ConfigDict(extra="allow")
+
     id: str
     name: str
     email: str
-    phone: str
-    password: str
+    phone: Optional[str] = ""
+    password: Optional[str] = ""
     role: str  # 'superior' or 'assistant'
-    employeeId: str
+    employeeId: Optional[str] = ""
     createdAt: str
 
 
 class UserCreate(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     name: str
     email: str
-    phone: str
-    password: str
+    phone: Optional[str] = ""
+    password: Optional[str] = ""
     role: str
-    employeeId: str
+    employeeId: Optional[str] = ""
 
 
 # Customer Models
 class Customer(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    
+    model_config = ConfigDict(extra="allow")
+
     id: str
     name: str
     phone: Optional[str] = ""
@@ -41,6 +50,8 @@ class Customer(BaseModel):
 
 
 class CustomerCreate(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     name: str
     phone: Optional[str] = ""
     email: Optional[str] = ""
@@ -49,101 +60,66 @@ class CustomerCreate(BaseModel):
     createdBy: Optional[str] = ""
 
 
-# Bill Row Models
-class BillRow(BaseModel):
-    description: str
-    qty: int = 1
-    rate: float
-    amount: float
-    visitType: Optional[str] = "Per Visit"
-    visits: Optional[str] = "Per Visit"
-
-
-# Bill Models
+# Bill Models — accept arbitrary extra fields (rows, verification metadata,
+# approval state, audit fields, etc.) and pass them through transparently.
 class Bill(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    
+    model_config = ConfigDict(extra="allow")
+
     id: str
     billNumber: str
-    type: str  # 'cashless' or 'tax'
-    date: str
-    serviceDate: Optional[str] = ""
-    poNumber: Optional[str] = ""
-    poDate: Optional[str] = ""
-    remarks: Optional[str] = ""
-    customerId: Optional[str] = ""
-    customerName: str
-    customerPhone: Optional[str] = ""
-    customerEmail: Optional[str] = ""
-    customerAddress: Optional[str] = ""
-    customerGst: Optional[str] = ""
-    rows: List[BillRow] = []
-    subtotal: float
-    cgst: float = 0
-    sgst: float = 0
-    cgstRate: float = 9
-    sgstRate: float = 9
-    grandTotal: float
-    total: float
-    status: str = "pending"  # 'pending', 'approved', 'rejected'
-    createdBy: str
+    type: Optional[str] = "tax"
+    date: Optional[str] = ""
+    customerName: Optional[str] = ""
+    rows: List[Any] = []
+    grandTotal: Optional[float] = 0
+    total: Optional[float] = 0
+    status: Optional[str] = "pending"
+    createdBy: Optional[str] = ""
     createdAt: str
-    verificationRequests: List[dict] = []
 
 
 class BillCreate(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     billNumber: str
-    type: str
-    date: str
-    serviceDate: Optional[str] = ""
-    poNumber: Optional[str] = ""
-    poDate: Optional[str] = ""
-    remarks: Optional[str] = ""
-    customerId: Optional[str] = ""
-    customerName: str
-    customerPhone: Optional[str] = ""
-    customerEmail: Optional[str] = ""
-    customerAddress: Optional[str] = ""
-    customerGst: Optional[str] = ""
-    rows: List[BillRow] = []
-    subtotal: float
-    cgst: float = 0
-    sgst: float = 0
-    cgstRate: float = 9
-    sgstRate: float = 9
-    grandTotal: float
-    total: float
-    status: str = "pending"
-    createdBy: str
-    verificationRequests: List[dict] = []
+    type: Optional[str] = "tax"
+    date: Optional[str] = ""
+    customerName: Optional[str] = ""
+    rows: List[Any] = []
+    grandTotal: Optional[float] = 0
+    total: Optional[float] = 0
+    status: Optional[str] = "pending"
+    createdBy: Optional[str] = ""
 
 
 # Company Profile Models
 class CompanyProfile(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    
+    model_config = ConfigDict(extra="allow")
+
     name: str
-    gstNumber: str
-    sacCode: str
-    phone: List[str] = []
-    email: str
-    website: str
-    address: str
-    bankHolder: str
-    bankName: str
-    bankAccount: str
-    ifscCode: str
-    micrCode: str
-    cgst: float = 9
-    sgst: float = 9
+    gstNumber: Optional[str] = ""
+    sacCode: Optional[str] = ""
+    phone: Any = ""
+    email: Optional[str] = ""
+    website: Optional[str] = ""
+    address: Optional[str] = ""
+    bankHolder: Optional[str] = ""
+    bankName: Optional[str] = ""
+    bankAccount: Optional[str] = ""
+    ifscCode: Optional[str] = ""
+    micrCode: Optional[str] = ""
+    cgst: Optional[float] = 9
+    sgst: Optional[float] = 9
     logo: Optional[str] = ""
 
 
 class CompanyProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     name: Optional[str] = None
     gstNumber: Optional[str] = None
     sacCode: Optional[str] = None
-    phone: Optional[List[str]] = None
+    phone: Optional[Any] = None
     email: Optional[str] = None
     website: Optional[str] = None
     address: Optional[str] = None
@@ -159,8 +135,8 @@ class CompanyProfileUpdate(BaseModel):
 
 # Notification Models
 class Notification(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    
+    model_config = ConfigDict(extra="allow")
+
     id: str
     userId: str
     type: str
@@ -171,6 +147,8 @@ class Notification(BaseModel):
 
 
 class NotificationCreate(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     userId: str
     type: str
     message: str
