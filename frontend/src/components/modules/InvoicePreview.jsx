@@ -151,15 +151,36 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
     // Use synchronous-style chain so the download is triggered within the same tick
     import('html2pdf.js').then(({ default: html2pdf }) => {
       const billNum = bill.billNumber?.replace('BILL-', '') || '001';
+      
+      // Get the invoice element
+      const element = invoiceRef.current;
+      
+      // Clone the element to avoid modifying the display
+      const clone = element.cloneNode(true);
+      
+      // Temporarily remove padding for PDF (we'll use margin instead)
+      clone.style.padding = '0';
+      clone.style.boxShadow = 'none';
+      clone.style.width = '190mm';  // A4 width minus margins (210mm - 10mm * 2)
+      clone.style.minHeight = '277mm';  // A4 height minus margins (297mm - 10mm * 2)
+      
       html2pdf()
         .set({
-          margin: [0.3, 0.3, 0.3, 0.3],
-          filename: `Bill_${billNum}.pdf`,
+          margin: [10, 10, 10, 10],  // 10mm margins on all sides
+          filename: `Invoice_${billNum}.pdf`,
           image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, allowTaint: true, logging: false, backgroundColor: '#ffffff' },
-          jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' },
+          html2canvas: { 
+            scale: 2, 
+            useCORS: true, 
+            allowTaint: true, 
+            logging: false, 
+            backgroundColor: '#ffffff',
+            width: element.scrollWidth,
+            windowWidth: element.scrollWidth
+          },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
         })
-        .from(invoiceRef.current)
+        .from(clone)
         .save()
         .then(() => setGeneratingPDF(false))
         .catch(err => {
@@ -202,9 +223,21 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         </button>
       </div>
 
-      {/* ─────────────── INVOICE BODY ─────────────── */}
+      {/* ─────────────── INVOICE BODY (A4 Size: 210mm x 297mm) ─────────────── */}
       <div id="invoice-print-area" ref={invoiceRef}
-        style={{ background: '#fff', width: '794px', fontFamily: 'Arial, sans-serif', fontSize: '11px', color: '#000' }}>
+        style={{ 
+          background: '#fff', 
+          width: '210mm',  // A4 width
+          minHeight: '297mm',  // A4 height
+          maxWidth: '210mm',
+          margin: '0 auto',
+          padding: '10mm',  // 10mm padding inside for content
+          boxSizing: 'border-box',
+          fontFamily: 'Arial, sans-serif', 
+          fontSize: '11px', 
+          color: '#000',
+          boxShadow: '0 0 10px rgba(0,0,0,0.1)'
+        }}>
 
         {/* ── Row 1: ORIGINAL COPY | TAX INVOICE ── */}
         <table style={tbl}>
