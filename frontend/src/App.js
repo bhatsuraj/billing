@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import SimpleLoginPage from './pages/SimpleLoginPage';
+import SimpleRegisterPage from './pages/SimpleRegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import './App.css';
 
@@ -29,10 +31,19 @@ function AppRoutes() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Simple Auth (Temporary - No Firebase) */}
+        <Route path="/login-simple" element={currentUser ? <Navigate to="/dashboard" replace /> : <SimpleLoginPage />} />
+        <Route path="/register-simple" element={currentUser ? <Navigate to="/dashboard" replace /> : <SimpleRegisterPage />} />
+        
+        {/* Firebase Auth (Original) */}
         <Route path="/login" element={currentUser ? <Navigate to="/dashboard" replace /> : <LoginPage />} />
         <Route path="/register" element={currentUser ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
+        
+        {/* Dashboard */}
         <Route path="/dashboard/*" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-        <Route path="*" element={<Navigate to={currentUser ? "/dashboard" : "/login"} replace />} />
+        
+        {/* Default - use simple login for now */}
+        <Route path="*" element={<Navigate to={currentUser ? "/dashboard" : "/login-simple"} replace />} />
       </Routes>
     </BrowserRouter>
   );

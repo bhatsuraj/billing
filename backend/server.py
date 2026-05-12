@@ -192,6 +192,80 @@ async def get_current_user(
     return user
 
 
+# ---------------------------------------------------------------------------
+# TEMPORARY: Simple Email/Password Auth (No Firebase)
+# ---------------------------------------------------------------------------
+class SimpleLoginBody(BaseModel):
+    email: str
+    password: str
+
+
+class SimpleRegisterBody(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+@api_router.post("/auth/simple-register")
+async def simple_register(body: SimpleRegisterBody):
+    """Temporary registration endpoint for testing while Firebase propagates.
+    
+    Creates user in MongoDB with email/password (plain text for now).
+    First user becomes Superior Admin, subsequent users become Assistants.
+    """
+    # Check if email already exists
+    existing = await users_collection.find_one({"email": body.email}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    
+    # Check if this is the first user
+    total_users = await users_collection.count_documents({})
+    is_first_user = total_users == 0
+    
+    role = "superior" if is_first_user else "assistant"
+    employee_id = "ECO001" if is_first_user else f"ECO{str(total_users + 1).zfill(3)}"
+    
+    new_user = {
+        "id": str(uuid.uuid4()),
+        "name": body.name,
+        "email": body.email,
+        "phone": "",
+        "password": body.password,  # Plain text for now (temporary)
+        "role": role,
+        "employeeId": employee_id,
+        "firebase_uid": "",
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+    }
+    
+    await users_collection.insert_one(dict(new_user))
+    
+    logging.info(
+        f"Simple auth: Created user {body.email} as {role.upper()} ({employee_id})"
+    )
+    
+    return {"message": "Registration successful", "role": role, "employeeId": employee_id}
+
+
+@api_router.post("/auth/simple-login")
+async def simple_login(body: SimpleLoginBody):
+    """Temporary login endpoint for testing while Firebase propagates.
+    
+    Validates email/password against MongoDB and returns user record.
+    """
+    user = await users_collection.find_one({"email": body.email}, {"_id": 0})
+    
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    
+    # Check password (plain text for now)
+    if user.get("password") != body.password:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    
+    logging.info(f"Simple auth: User {body.email} logged in successfully")
+    
+    return user
+
+
 # ==================== USER ENDPOINTS ====================
 
 @api_router.post("/users", response_model=User)

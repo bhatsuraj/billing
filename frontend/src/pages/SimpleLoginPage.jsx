@@ -1,0 +1,184 @@
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import axios from 'axios';
+import { useApp } from '../context/AppContext';
+import { t } from '../i18n/translations';
+import { Leaf, Mail, Lock, Globe, Loader2, AlertCircle } from 'lucide-react';
+
+const LANG_OPTIONS = [
+  { code: 'en', label: 'English' },
+  { code: 'hi', label: 'हिंदी' },
+  { code: 'kn', label: 'ಕನ್ನಡ' },
+];
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+export default function SimpleLoginPage() {
+  const { language, setLanguage, login } = useApp();
+  const navigate = useNavigate();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const handleLogin = async () => {
+    setError('');
+    
+    if (!email.trim() || !password.trim()) {
+      setError('Please enter both email and password.');
+      return;
+    }
+
+    if (!email.includes('@')) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { data } = await axios.post(`${API}/auth/simple-login`, {
+        email: email.trim(),
+        password: password.trim(),
+      });
+      
+      login(data);
+      navigate('/dashboard');
+    } catch (e) {
+      if (e.response?.data?.detail) {
+        setError(e.response.data.detail);
+      } else {
+        setError('Login failed. Please check your credentials.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex" style={{ fontFamily: "'DM Sans', sans-serif" }}>
+      {/* Left Panel — brand */}
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-green-800">
+        <img
+          src="https://images.unsplash.com/photo-1773700066931-f33f507cfbd3?crop=entropy&cs=srgb&fm=jpg&q=85&w=900"
+          alt="bg" className="absolute inset-0 w-full h-full object-cover opacity-30"
+        />
+        <div className="relative z-10 flex flex-col justify-center items-center text-white p-12 w-full">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center border border-white/30">
+              <Leaf size={32} className="text-white" />
+            </div>
+          </div>
+          <h1 className="text-4xl font-bold text-center mb-3" style={{ fontFamily: "'Outfit', sans-serif" }}>
+            Eco Pest Solutions
+          </h1>
+          <p className="text-green-100 text-lg text-center max-w-sm mb-8">
+            {t(language, 'tagline')}
+          </p>
+          <div className="grid grid-cols-2 gap-4 w-full max-w-sm">
+            {['Professional Service','Eco-Friendly','100% Safe','Guaranteed Results'].map(f => (
+              <div key={f} className="bg-white/10 border border-white/20 rounded-xl p-3 text-center">
+                <p className="text-white text-sm font-medium">{f}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Right Panel — auth */}
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-8 bg-slate-50">
+        <div className="w-full max-w-md">
+          {/* Language + Mobile logo */}
+          <div className="flex items-center justify-between mb-8">
+            <div className="flex items-center gap-2 lg:hidden">
+              <div className="w-9 h-9 bg-green-700 rounded-xl flex items-center justify-center">
+                <Leaf size={18} className="text-white" />
+              </div>
+              <span className="font-bold text-slate-900" style={{ fontFamily: "'Outfit', sans-serif" }}>Eco Pest</span>
+            </div>
+            <div className="flex items-center gap-2 ml-auto">
+              <Globe size={16} className="text-slate-500" />
+              <select
+                value={language}
+                onChange={e => setLanguage(e.target.value)}
+                className="text-sm border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-green-500"
+              >
+                {LANG_OPTIONS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="fade-in">
+            <h2 className="text-3xl font-bold text-slate-900 mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>
+              Welcome Back
+            </h2>
+            <p className="text-slate-500 mb-6 text-sm">Sign in to your billing account</p>
+
+            <div className="space-y-4">
+              {/* Email Field */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Email Address</label>
+                <div className="relative">
+                  <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="email"
+                    className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleLogin()}
+                  />
+                </div>
+              </div>
+
+              {/* Password Field */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Password</label>
+                <div className="relative">
+                  <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="password"
+                    className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+                    placeholder="Enter password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleLogin()}
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+                  <div className="flex gap-2">
+                    <AlertCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
+                    <p className="text-red-700 text-sm">{error}</p>
+                  </div>
+                </div>
+              )}
+
+              <button
+                disabled={busy}
+                onClick={handleLogin}
+                className="w-full py-3 bg-green-700 text-white font-semibold rounded-xl hover:bg-green-800 transition-colors text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {busy && <Loader2 size={14} className="animate-spin"/>}
+                Sign In
+              </button>
+
+              <p className="text-xs text-slate-500 text-center">
+                Simple email/password login (temporary workaround while Firebase propagates)
+              </p>
+            </div>
+
+            <p className="mt-6 text-center text-slate-500 text-sm">
+              {t(language, 'noAccount')}{' '}
+              <Link to="/register-simple" className="text-green-700 font-semibold hover:text-green-800 transition-colors">
+                {t(language, 'registerNow')}
+              </Link>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
