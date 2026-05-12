@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -18,6 +19,7 @@ from models import (
     CompanyProfile, CompanyProfileUpdate,
     Notification, NotificationCreate,
 )
+from firebase_helper import init_firebase, verify_id_token
 
 
 ROOT_DIR = Path(__file__).parent
@@ -90,6 +92,14 @@ async def seed_db():
 
 @app.on_event("startup")
 async def on_startup():
+    # Initialize Firebase Admin SDK so we can verify ID tokens.
+    try:
+        init_firebase()
+        logging.info("Firebase Admin SDK initialized")
+    except Exception as exc:  # noqa: BLE001
+        logging.error("Firebase Admin init failed: %s", exc)
+
+    # Seed Superior admin (idempotent)
     try:
         existing = await users_collection.find_one({"email": SUPERIOR_SEED["email"]}, {"_id": 0})
         if not existing:
@@ -97,6 +107,108 @@ async def on_startup():
             logging.info("Seeded Superior admin user: %s", SUPERIOR_SEED["email"])
     except Exception as exc:  # noqa: BLE001
         logging.warning("Seed on startup failed: %s", exc)
+
+
+# ==================== FIREBASE AUTH ENDPOINTS ====================
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class FirebaseLoginBody(BaseModel):
+    """Body of POST /api/auth/firebase.
+
+    The frontend MUST send the Firebase ID token (NOT the user's UID).
+    Optional `name` / `phone` help populate first-time records.
+    """
+    id_token: str
+    name: Optional[str] = None
+    phone: Optional[str] = None
+
+
+@api_router.post("/auth/firebase")
+async def firebase_login(body: FirebaseLoginBody):
+    """Verify Firebase ID token → upsert MongoDB user → return app user record.
+
+    The flow:
+      1. Frontend signs in with Firebase (email link / phone OTP)
+      2. Frontend grabs the ID token via firebaseUser.getIdToken()
+      3. Frontend POSTs the token here
+      4. Server verifies the token and looks up the MongoDB user by
+         firebase_uid OR by email (legacy seeded users like test@ecopest.com).
+      5. If no record exists, server creates one (default role = 'assistant'
+         unless the email matches the seeded Superior admin).
+    """
+    try:
+        decoded = verify_id_token(body.id_token)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=401, detail=f"Invalid Firebase token: {exc}")
+
+    firebase_uid = decoded.get("uid")
+    email = decoded.get("email") or ""
+    phone = decoded.get("phone_number") or body.phone or ""
+    name = decoded.get("name") or body.name or (email.split("@")[0] if email else "User")
+
+    if not firebase_uid:
+        raise HTTPException(status_code=401, detail="Firebase token missing uid")
+
+    # 1. Match by firebase_uid (already linked)
+    existing = await users_collection.find_one({"firebase_uid": firebase_uid}, {"_id": 0})
+
+    # 2. Match by email or phone (legacy seeded users, first-time login)
+    if not existing:
+        query = {"$or": []}
+        if email:
+            query["$or"].append({"email": email})
+        if phone:
+            query["$or"].append({"phone": phone})
+        if query["$or"]:
+            existing = await users_collection.find_one(query, {"_id": 0})
+
+    if existing:
+        # Link firebase_uid + refresh name/phone if missing
+        updates = {"firebase_uid": firebase_uid}
+        if email and not existing.get("email"):
+            updates["email"] = email
+        if phone and not existing.get("phone"):
+            updates["phone"] = phone
+        await users_collection.update_one({"id": existing["id"]}, {"$set": updates})
+        existing.update(updates)
+        return existing
+
+    # 3. First-time user → create a new MongoDB record (role: assistant by default)
+    new_user = {
+        "id": str(uuid.uuid4()),
+        "name": name,
+        "email": email,
+        "phone": phone,
+        "password": "",  # Firebase owns auth
+        "role": "assistant",
+        "employeeId": "",
+        "firebase_uid": firebase_uid,
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+    }
+    await users_collection.insert_one(dict(new_user))
+    return new_user
+
+
+async def get_current_user(
+    creds: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+) -> dict:
+    """FastAPI dependency — extracts the bearer token, verifies it via Firebase,
+    and returns the corresponding MongoDB user. Not used yet, but available
+    for any future protected endpoint."""
+    if not creds or not creds.credentials:
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    try:
+        decoded = verify_id_token(creds.credentials)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=401, detail="Invalid token")
+    user = await users_collection.find_one(
+        {"firebase_uid": decoded.get("uid")}, {"_id": 0}
+    )
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found in app DB")
+    return user
 
 
 # ==================== USER ENDPOINTS ====================

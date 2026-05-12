@@ -1,8 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import {
+  sendSignInLinkToEmail,
+  isSignInWithEmailLink,
+  signInWithEmailLink,
+  signInWithPhoneNumber,
+  RecaptchaVerifier,
+} from 'firebase/auth';
+import axios from 'axios';
 import { useApp } from '../context/AppContext';
 import { t } from '../i18n/translations';
-import { Leaf, Mail, Key, Globe } from 'lucide-react';
+import { Leaf, Mail, Smartphone, Key, Globe, Loader2 } from 'lucide-react';
+import { firebaseAuth, EMAIL_LINK_SETTINGS } from '../lib/firebase';
 
 const LANG_OPTIONS = [
   { code: 'en', label: 'English' },
@@ -10,38 +19,131 @@ const LANG_OPTIONS = [
   { code: 'kn', label: 'ಕನ್ನಡ' },
 ];
 
-export default function LoginPage() {
-  const { language, setLanguage, login, getUsers } = useApp();
-  const navigate = useNavigate();
-  const [step, setStep] = useState(1);
-  const [credential, setCredential] = useState('');
-  const [otp, setOtp] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState('');
-  const [error, setError] = useState('');
-  const [foundUser, setFoundUser] = useState(null);
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-  const handleSendOTP = () => {
-    setError('');
-    if (!credential.trim()) { setError('Please enter email or phone number.'); return; }
-    const users = getUsers();
-    const user = users.find(u => u.email === credential.trim() || u.phone === credential.trim());
-    if (!user) { setError('User not found. Please register first.'); return; }
-    setFoundUser(user);
-    const newOtp = String(Math.floor(100000 + Math.random() * 900000));
-    setGeneratedOtp(newOtp);
-    setStep(2);
+export default function LoginPage() {
+  const { language, setLanguage, login } = useApp();
+  const navigate = useNavigate();
+
+  const [tab, setTab] = useState('email');           // 'email' | 'phone'
+  const [email, setEmail] = useState('');
+  const [emailSent, setEmailSent] = useState(false);
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const recaptchaRef = useRef(null);
+
+  // ── Exchange a Firebase ID token for the MongoDB user record, then login ──
+  const finishLogin = async (firebaseUser, fallbackName) => {
+    const idToken = await firebaseUser.getIdToken(true);
+    const { data } = await axios.post(`${API}/auth/firebase`, {
+      id_token: idToken,
+      name: fallbackName || firebaseUser.displayName || '',
+      phone: firebaseUser.phoneNumber || '',
+    });
+    login(data);
+    navigate('/dashboard');
   };
 
-  const handleVerifyOTP = () => {
+  // ── Handle the magic-link callback when user clicks the email link ──
+  useEffect(() => {
+    if (!isSignInWithEmailLink(firebaseAuth, window.location.href)) return;
+    const stored = window.localStorage.getItem('eco_email_for_signin');
+    const targetEmail =
+      stored || window.prompt('Please confirm your email to complete sign-in:');
+    if (!targetEmail) return;
+    setBusy(true);
+    signInWithEmailLink(firebaseAuth, targetEmail, window.location.href)
+      .then((result) => {
+        window.localStorage.removeItem('eco_email_for_signin');
+        return finishLogin(result.user, '');
+      })
+      .catch((e) => setError(e.message || 'Magic-link sign-in failed'))
+      .finally(() => setBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Lazily mount the invisible reCAPTCHA when phone tab activates ──
+  useEffect(() => {
+    if (tab !== 'phone') return;
+    if (recaptchaRef.current) return;
+    try {
+      recaptchaRef.current = new RecaptchaVerifier(
+        firebaseAuth,
+        'recaptcha-container',
+        { size: 'invisible' },
+      );
+      recaptchaRef.current.render().catch(() => {});
+    } catch (e) {
+      console.warn('reCAPTCHA init failed', e);
+    }
+  }, [tab]);
+
+  const handleSendEmailLink = async () => {
     setError('');
-    if (otp !== generatedOtp) { setError('Invalid OTP. Please try again.'); return; }
-    login(foundUser);
-    navigate('/dashboard');
+    if (!email.trim() || !email.includes('@')) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await sendSignInLinkToEmail(firebaseAuth, email.trim(), EMAIL_LINK_SETTINGS);
+      window.localStorage.setItem('eco_email_for_signin', email.trim());
+      setEmailSent(true);
+    } catch (e) {
+      setError(e.message || 'Could not send sign-in link');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setError('');
+    const trimmed = phone.trim();
+    if (!trimmed.startsWith('+') || trimmed.length < 8) {
+      setError('Phone number must be in E.164 format, e.g., +919876543210');
+      return;
+    }
+    if (!recaptchaRef.current) {
+      setError('reCAPTCHA not ready yet — please wait a moment.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const cnf = await signInWithPhoneNumber(firebaseAuth, trimmed, recaptchaRef.current);
+      setConfirmation(cnf);
+    } catch (e) {
+      setError(e.message || 'Could not send OTP');
+      // reset reCAPTCHA so the user can try again
+      try { await recaptchaRef.current.clear(); } catch { /* ignore */ }
+      recaptchaRef.current = null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setError('');
+    if (otp.length !== 6) {
+      setError('Enter the 6-digit OTP sent to your phone.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await confirmation.confirm(otp);
+      await finishLogin(result.user, '');
+    } catch (e) {
+      setError(e.message || 'Invalid OTP');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="min-h-screen flex" style={{ fontFamily: "'DM Sans', sans-serif" }}>
-      {/* Left Panel */}
+      {/* Left Panel — brand */}
       <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-green-800">
         <img
           src="https://images.unsplash.com/photo-1773700066931-f33f507cfbd3?crop=entropy&cs=srgb&fm=jpg&q=85&w=900"
@@ -69,7 +171,7 @@ export default function LoginPage() {
         </div>
       </div>
 
-      {/* Right Panel */}
+      {/* Right Panel — auth */}
       <div className="w-full lg:w-1/2 flex items-center justify-center p-8 bg-slate-50">
         <div className="w-full max-w-md">
           {/* Language + Mobile logo */}
@@ -97,47 +199,118 @@ export default function LoginPage() {
             <h2 className="text-3xl font-bold text-slate-900 mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>
               Welcome Back
             </h2>
-            <p className="text-slate-500 mb-8 text-sm">Sign in to your billing account</p>
+            <p className="text-slate-500 mb-6 text-sm">Sign in to your billing account</p>
 
-            {step === 1 ? (
+            {/* Tabs */}
+            <div className="flex bg-white border border-slate-200 rounded-xl p-1 mb-6">
+              <button
+                data-testid="tab-email"
+                onClick={() => { setTab('email'); setError(''); }}
+                className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 ${tab==='email' ? 'bg-green-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              >
+                <Mail size={14}/> Email
+              </button>
+              <button
+                data-testid="tab-phone"
+                onClick={() => { setTab('phone'); setError(''); }}
+                className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 ${tab==='phone' ? 'bg-green-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+              >
+                <Smartphone size={14}/> Phone
+              </button>
+            </div>
+
+            {/* EMAIL TAB — Magic Link */}
+            {tab === 'email' && !emailSent && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">
-                    {t(language, 'enterEmailOrPhone')}
-                  </label>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Email Address</label>
                   <div className="relative">
                     <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
-                      data-testid="login-credential-input"
-                      type="text"
-                      className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all"
-                      placeholder="email@example.com or 9876543210"
-                      value={credential}
-                      onChange={e => setCredential(e.target.value)}
-                      onKeyDown={e => e.key === 'Enter' && handleSendOTP()}
+                      data-testid="email-input"
+                      type="email"
+                      className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleSendEmailLink()}
                     />
                   </div>
                 </div>
                 {error && <p data-testid="login-error" className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
-                <button data-testid="send-otp-button" onClick={handleSendOTP}
-                  className="w-full py-3 bg-green-700 text-white font-semibold rounded-xl hover:bg-green-800 transition-colors text-sm">
-                  {t(language, 'sendOTP')}
+                <button
+                  data-testid="send-magic-link-button"
+                  disabled={busy}
+                  onClick={handleSendEmailLink}
+                  className="w-full py-3 bg-green-700 text-white font-semibold rounded-xl hover:bg-green-800 transition-colors text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {busy && <Loader2 size={14} className="animate-spin"/>}
+                  Send Magic Link
+                </button>
+                <p className="text-xs text-slate-500">We&apos;ll email you a one-tap sign-in link. No password required.</p>
+              </div>
+            )}
+
+            {tab === 'email' && emailSent && (
+              <div data-testid="email-sent-banner" className="p-4 bg-green-50 border border-green-200 rounded-xl">
+                <p className="text-green-800 font-semibold text-sm mb-1">Check your inbox 📩</p>
+                <p className="text-green-900 text-sm">
+                  We sent a sign-in link to <strong>{email}</strong>. Click the link from this device to log in.
+                </p>
+                <button
+                  onClick={() => { setEmailSent(false); setEmail(''); }}
+                  className="mt-3 text-green-700 text-xs font-semibold underline"
+                >
+                  Use a different email
                 </button>
               </div>
-            ) : (
+            )}
+
+            {/* PHONE TAB — SMS OTP */}
+            {tab === 'phone' && !confirmation && (
               <div className="space-y-4">
-                <div data-testid="otp-display" className="p-4 bg-green-50 border border-green-200 rounded-xl">
-                  <p className="text-green-800 font-semibold text-sm">{t(language, 'otpSent')}</p>
-                  <p className="text-green-900 text-3xl font-bold tracking-[0.3em] mt-1">{generatedOtp}</p>
-                  <p className="text-green-600 text-xs mt-1">Demo mode — OTP shown for testing</p>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Phone Number</label>
+                  <div className="relative">
+                    <Smartphone size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      data-testid="phone-input"
+                      type="tel"
+                      className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+                      placeholder="+91 9876543210"
+                      value={phone}
+                      onChange={e => setPhone(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleSendOtp()}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">Include country code (e.g., +91 for India).</p>
+                </div>
+                {error && <p data-testid="login-error" className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
+                <button
+                  data-testid="send-otp-button"
+                  disabled={busy}
+                  onClick={handleSendOtp}
+                  className="w-full py-3 bg-green-700 text-white font-semibold rounded-xl hover:bg-green-800 transition-colors text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {busy && <Loader2 size={14} className="animate-spin"/>}
+                  Send OTP via SMS
+                </button>
+                <div id="recaptcha-container" />
+              </div>
+            )}
+
+            {tab === 'phone' && confirmation && (
+              <div className="space-y-4">
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
+                  <p className="text-blue-800 text-sm">📱 OTP sent to <strong>{phone}</strong></p>
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">{t(language, 'enterOTP')}</label>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Enter 6-digit OTP</label>
                   <div className="relative">
                     <Key size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       data-testid="otp-input"
-                      type="text" maxLength={6}
+                      type="text" maxLength={6} inputMode="numeric"
                       className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-center text-2xl tracking-[0.4em] font-bold focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
                       placeholder="------"
                       value={otp}
@@ -146,13 +319,20 @@ export default function LoginPage() {
                   </div>
                 </div>
                 {error && <p data-testid="otp-error" className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
-                <button data-testid="verify-otp-button" onClick={handleVerifyOTP}
-                  className="w-full py-3 bg-green-700 text-white font-semibold rounded-xl hover:bg-green-800 transition-colors text-sm">
-                  {t(language, 'verifyOTP')}
+                <button
+                  data-testid="verify-otp-button"
+                  disabled={busy}
+                  onClick={handleVerifyOtp}
+                  className="w-full py-3 bg-green-700 text-white font-semibold rounded-xl hover:bg-green-800 transition-colors text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {busy && <Loader2 size={14} className="animate-spin"/>}
+                  Verify &amp; Login
                 </button>
-                <button onClick={() => { setStep(1); setError(''); setOtp(''); setCredential(''); }}
-                  className="w-full py-2 text-slate-500 text-sm hover:text-slate-700 transition-colors">
-                  ← Back
+                <button
+                  onClick={() => { setConfirmation(null); setOtp(''); setError(''); }}
+                  className="w-full py-2 text-slate-500 text-sm hover:text-slate-700 transition-colors"
+                >
+                  ← Use a different number
                 </button>
               </div>
             )}
