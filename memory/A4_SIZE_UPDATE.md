@@ -149,7 +149,7 @@ html2pdf().set({
 ## 🎯 How to Test
 
 ### 1. Create a Bill
-1. Login to the application: https://bill-preview-1.preview.emergentagent.com
+1. Login to the application: https://billing-preview-12.preview.emergentagent.com
 2. Navigate to **Bill Generate**
 3. Fill in customer and service details
 4. Click **Preview Invoice**

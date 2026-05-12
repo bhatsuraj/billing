@@ -391,7 +391,7 @@ To verify PDF matches preview exactly:
 
 ## 🧪 How to Test
 
-1. **Login**: https://bill-preview-1.preview.emergentagent.com
+1. **Login**: https://billing-preview-12.preview.emergentagent.com
 2. **Create a Cash Bill**:
    - Add services
    - Click "Preview Invoice"

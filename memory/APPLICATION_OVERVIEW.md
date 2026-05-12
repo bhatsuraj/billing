@@ -4,8 +4,8 @@
 A comprehensive billing and invoice management system built for ECO PEST SOLUTIONS, a pest control services company. The application provides complete workflow for bill generation, customer management, verification, and approval processes.
 
 ## 🔗 Access Information
-- **Frontend URL**: https://bill-preview-1.preview.emergentagent.com
-- **Backend API**: https://bill-preview-1.preview.emergentagent.com/api
+- **Frontend URL**: https://billing-preview-12.preview.emergentagent.com
+- **Backend API**: https://billing-preview-12.preview.emergentagent.com/api
 - **Default Login Credentials**:
   - Email: `test@ecopest.com`
   - User Type: Superior Admin
@@ -209,7 +209,7 @@ CORS_ORIGINS="*"
 
 ### Frontend (.env)
 ```
-REACT_APP_BACKEND_URL=https://bill-preview-1.preview.emergentagent.com
+REACT_APP_BACKEND_URL=https://billing-preview-12.preview.emergentagent.com
 WDS_SOCKET_PORT=443
 ENABLE_HEALTH_CHECK=false
 ```
@@ -338,5 +338,5 @@ Currently, all data is stored in browser `localStorage`:
 ---
 
 ✅ **Status**: Application successfully cloned, configured, and running
-🌐 **Preview**: https://bill-preview-1.preview.emergentagent.com
+🌐 **Preview**: https://billing-preview-12.preview.emergentagent.com
 📅 **Setup Date**: May 9, 2025

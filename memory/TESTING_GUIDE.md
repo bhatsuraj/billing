@@ -10,7 +10,7 @@
 - **Password/OTP**: 6-digit OTP is displayed on screen in demo mode
 
 ### How to Login
-1. Go to https://bill-preview-1.preview.emergentagent.com
+1. Go to https://billing-preview-12.preview.emergentagent.com
 2. Enter email: `test@ecopest.com` or phone: `9876543210`
 3. Click "Send OTP"
 4. **The OTP will be displayed on the screen** (e.g., "Your OTP (Demo): 970477")
@@ -186,19 +186,19 @@
 
 ### Test Backend Health
 ```bash
-curl https://bill-preview-1.preview.emergentagent.com/api/
+curl https://billing-preview-12.preview.emergentagent.com/api/
 ```
 **Expected Response**: `{"message":"Hello World"}`
 
 ### Test Status Checks (Sample MongoDB endpoint)
 ```bash
 # Create a status check
-curl -X POST https://bill-preview-1.preview.emergentagent.com/api/status \
+curl -X POST https://billing-preview-12.preview.emergentagent.com/api/status \
   -H "Content-Type: application/json" \
   -d '{"client_name": "Test Client"}'
 
 # Get all status checks
-curl https://bill-preview-1.preview.emergentagent.com/api/status
+curl https://billing-preview-12.preview.emergentagent.com/api/status
 ```
 
 ## 🐛 Common Issues & Solutions
