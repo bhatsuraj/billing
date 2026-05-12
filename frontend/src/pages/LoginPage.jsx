@@ -10,8 +10,15 @@ import {
 import axios from 'axios';
 import { useApp } from '../context/AppContext';
 import { t } from '../i18n/translations';
-import { Leaf, Mail, Smartphone, Key, Globe, Loader2 } from 'lucide-react';
+import { Leaf, Mail, Smartphone, Key, Globe, Loader2, AlertCircle } from 'lucide-react';
 import { firebaseAuth, EMAIL_LINK_SETTINGS } from '../lib/firebase';
+import {
+  getFirebaseErrorMessage,
+  safeFirebaseOperation,
+  ensureE164Format,
+  isValidE164Phone,
+} from '../lib/firebase-helpers';
+import PhoneInput, { isValidE164Phone as validateE164 } from '../components/ui/phone-input';
 
 const LANG_OPTIONS = [
   { code: 'en', label: 'English' },
@@ -102,20 +109,27 @@ export default function LoginPage() {
   const handleSendOtp = async () => {
     setError('');
     const trimmed = phone.trim();
-    if (!trimmed.startsWith('+') || trimmed.length < 8) {
-      setError('Phone number must be in E.164 format, e.g., +919876543210');
+    
+    // Validate E.164 format
+    if (!validateE164(trimmed)) {
+      setError('Please enter a valid phone number with country code (e.g., +919876543210)');
       return;
     }
+    
     if (!recaptchaRef.current) {
       setError('reCAPTCHA not ready yet — please wait a moment.');
       return;
     }
+    
     setBusy(true);
     try {
-      const cnf = await signInWithPhoneNumber(firebaseAuth, trimmed, recaptchaRef.current);
+      const cnf = await safeFirebaseOperation(
+        () => signInWithPhoneNumber(firebaseAuth, trimmed, recaptchaRef.current),
+        'Send Phone OTP'
+      );
       setConfirmation(cnf);
     } catch (e) {
-      setError(e.message || 'Could not send OTP');
+      setError(getFirebaseErrorMessage(e));
       // reset reCAPTCHA so the user can try again
       try { await recaptchaRef.current.clear(); } catch { /* ignore */ }
       recaptchaRef.current = null;
@@ -132,10 +146,13 @@ export default function LoginPage() {
     }
     setBusy(true);
     try {
-      const result = await confirmation.confirm(otp);
+      const result = await safeFirebaseOperation(
+        () => confirmation.confirm(otp),
+        'Verify OTP'
+      );
       await finishLogin(result.user, '');
     } catch (e) {
-      setError(e.message || 'Invalid OTP');
+      setError(getFirebaseErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -237,7 +254,14 @@ export default function LoginPage() {
                     />
                   </div>
                 </div>
-                {error && <p data-testid="login-error" className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
+                {error && (
+                  <div data-testid="login-error" className="bg-red-50 border border-red-200 rounded-xl p-3">
+                    <div className="flex gap-2">
+                      <AlertCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
+                      <p className="text-red-700 text-sm whitespace-pre-line">{error}</p>
+                    </div>
+                  </div>
+                )}
                 <button
                   data-testid="send-magic-link-button"
                   disabled={busy}
@@ -271,21 +295,22 @@ export default function LoginPage() {
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Phone Number</label>
-                  <div className="relative">
-                    <Smartphone size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      data-testid="phone-input"
-                      type="tel"
-                      className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
-                      placeholder="+91 9876543210"
-                      value={phone}
-                      onChange={e => setPhone(e.target.value)}
-                      onKeyDown={e => e.key === 'Enter' && handleSendOtp()}
-                    />
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1">Include country code (e.g., +91 for India).</p>
+                  <PhoneInput
+                    value={phone}
+                    onChange={setPhone}
+                    placeholder="9876543210"
+                    testId="phone-input"
+                    onKeyDown={e => e.key === 'Enter' && handleSendOtp()}
+                  />
                 </div>
-                {error && <p data-testid="login-error" className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
+                {error && (
+                  <div data-testid="login-error" className="bg-red-50 border border-red-200 rounded-xl p-3">
+                    <div className="flex gap-2">
+                      <AlertCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
+                      <p className="text-red-700 text-sm whitespace-pre-line">{error}</p>
+                    </div>
+                  </div>
+                )}
                 <button
                   data-testid="send-otp-button"
                   disabled={busy}
@@ -318,7 +343,14 @@ export default function LoginPage() {
                     />
                   </div>
                 </div>
-                {error && <p data-testid="otp-error" className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
+                {error && (
+                  <div data-testid="otp-error" className="bg-red-50 border border-red-200 rounded-xl p-3">
+                    <div className="flex gap-2">
+                      <AlertCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
+                      <p className="text-red-700 text-sm whitespace-pre-line">{error}</p>
+                    </div>
+                  </div>
+                )}
                 <button
                   data-testid="verify-otp-button"
                   disabled={busy}

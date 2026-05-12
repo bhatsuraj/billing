@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { t } from '../i18n/translations';
 import { Leaf, User, Mail, Phone, Globe, Shield } from 'lucide-react';
+import PhoneInput, { isValidE164Phone } from '../components/ui/phone-input';
 
 const LANG_OPTIONS = [
   { code: 'en', label: 'English' },
@@ -31,9 +32,13 @@ export default function RegisterPage() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
       setError('Please enter a valid email address.'); return;
     }
-    if (!/^\d{10}$/.test(form.phone)) {
-      setError('Please enter a valid 10-digit phone number.'); return;
+    
+    // Validate E.164 phone format
+    if (!isValidE164Phone(form.phone)) {
+      setError('Please enter a valid phone number with country code (e.g., +919876543210)'); 
+      return;
     }
+    
     const users = getUsers();
     if (users.find(u => u.email === form.email)) { setError('This email is already registered.'); return; }
     if (users.find(u => u.phone === form.phone)) { setError('This phone number is already registered.'); return; }
@@ -110,22 +115,50 @@ export default function RegisterPage() {
             )}
 
             <div className="space-y-4">
-              {[
-                { label: t(language, 'fullName'), name: 'name', type: 'text', icon: User, placeholder: 'Full Name' },
-                { label: t(language, 'email'), name: 'email', type: 'email', icon: Mail, placeholder: 'email@example.com' },
-                { label: t(language, 'phone'), name: 'phone', type: 'tel', icon: Phone, placeholder: '9876543210' },
-              ].map(({ label, name, type, icon: Icon, placeholder }) => (
-                <div key={name}>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">{label}</label>
-                  <div className="relative">
-                    <Icon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input data-testid={`register-${name}-input`} name={name} type={type}
-                      className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
-                      placeholder={placeholder} value={form[name]} onChange={handleChange}
-                      maxLength={name === 'phone' ? 10 : undefined} />
-                  </div>
+              {/* Name Field */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">{t(language, 'fullName')}</label>
+                <div className="relative">
+                  <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input 
+                    data-testid="register-name-input" 
+                    name="name" 
+                    type="text"
+                    className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+                    placeholder="Full Name" 
+                    value={form.name} 
+                    onChange={handleChange}
+                  />
                 </div>
-              ))}
+              </div>
+
+              {/* Email Field */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">{t(language, 'email')}</label>
+                <div className="relative">
+                  <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input 
+                    data-testid="register-email-input" 
+                    name="email" 
+                    type="email"
+                    className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+                    placeholder="email@example.com" 
+                    value={form.email} 
+                    onChange={handleChange}
+                  />
+                </div>
+              </div>
+
+              {/* Phone Field with PhoneInput Component */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">{t(language, 'phone')}</label>
+                <PhoneInput
+                  value={form.phone}
+                  onChange={(value) => setForm({ ...form, phone: value })}
+                  placeholder="9876543210"
+                  testId="register-phone-input"
+                />
+              </div>
 
               {error   && <p data-testid="register-error"   className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
               {success && <p data-testid="register-success" className="text-green-700 text-sm bg-green-50 px-3 py-2 rounded-lg">{success}</p>}
