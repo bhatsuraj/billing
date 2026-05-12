@@ -74,18 +74,53 @@ export default function LoginPage() {
 
   // ── Lazily mount the invisible reCAPTCHA when phone tab activates ──
   useEffect(() => {
-    if (tab !== 'phone') return;
-    if (recaptchaRef.current) return;
-    try {
-      recaptchaRef.current = new RecaptchaVerifier(
-        firebaseAuth,
-        'recaptcha-container',
-        { size: 'invisible' },
-      );
-      recaptchaRef.current.render().catch(() => {});
-    } catch (e) {
-      console.warn('reCAPTCHA init failed', e);
+    if (tab !== 'phone') {
+      // Clean up reCAPTCHA when leaving phone tab
+      if (recaptchaRef.current) {
+        try {
+          recaptchaRef.current.clear();
+        } catch (e) {
+          // Ignore cleanup errors
+        }
+        recaptchaRef.current = null;
+      }
+      return;
     }
+    
+    if (recaptchaRef.current) return;
+    
+    // Wait for DOM to be ready
+    const timer = setTimeout(() => {
+      try {
+        const container = document.getElementById('recaptcha-container');
+        if (!container) {
+          console.warn('reCAPTCHA container not found');
+          return;
+        }
+        
+        recaptchaRef.current = new RecaptchaVerifier(
+          firebaseAuth,
+          'recaptcha-container',
+          { 
+            size: 'invisible',
+            callback: () => {
+              // reCAPTCHA solved
+            },
+            'expired-callback': () => {
+              // reCAPTCHA expired
+              setError('reCAPTCHA expired. Please try again.');
+            }
+          },
+        );
+        recaptchaRef.current.render().catch((err) => {
+          console.warn('reCAPTCHA render failed:', err);
+        });
+      } catch (e) {
+        console.warn('reCAPTCHA init failed', e);
+      }
+    }, 100);
+    
+    return () => clearTimeout(timer);
   }, [tab]);
 
   const handleSendEmailLink = async () => {
@@ -320,7 +355,8 @@ export default function LoginPage() {
                   {busy && <Loader2 size={14} className="animate-spin"/>}
                   Send OTP via SMS
                 </button>
-                <div id="recaptcha-container" />
+                {/* reCAPTCHA container - always present when phone tab is active */}
+                <div id="recaptcha-container" className="flex justify-center min-h-[78px]" />
               </div>
             )}
 
