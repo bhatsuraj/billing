@@ -65,31 +65,8 @@ async def root():
 
 
 # ---------------------------------------------------------------------------
-# Seed (idempotent) — ensures the Superior admin exists in MongoDB so the app
-# can be logged into on a fresh database.
+# Startup - Initialize Firebase only (no seed users)
 # ---------------------------------------------------------------------------
-SUPERIOR_SEED = {
-    "id": "1701000000001",
-    "name": "Superior Admin",
-    "email": "test@ecopest.com",
-    "phone": "9876543210",
-    "password": "admin123",
-    "role": "superior",
-    "employeeId": "ECO001",
-    "createdAt": "2026-02-01T00:00:00.000Z",
-}
-
-
-@api_router.post("/seed")
-async def seed_db():
-    """Idempotently seed the Superior admin user."""
-    existing = await users_collection.find_one({"email": SUPERIOR_SEED["email"]}, {"_id": 0})
-    if not existing:
-        await users_collection.insert_one(dict(SUPERIOR_SEED))
-        return {"seeded": True, "user": SUPERIOR_SEED["email"]}
-    return {"seeded": False, "user": SUPERIOR_SEED["email"]}
-
-
 @app.on_event("startup")
 async def on_startup():
     # Initialize Firebase Admin SDK so we can verify ID tokens.
@@ -98,15 +75,6 @@ async def on_startup():
         logging.info("Firebase Admin SDK initialized")
     except Exception as exc:  # noqa: BLE001
         logging.error("Firebase Admin init failed: %s", exc)
-
-    # Seed Superior admin (idempotent)
-    try:
-        existing = await users_collection.find_one({"email": SUPERIOR_SEED["email"]}, {"_id": 0})
-        if not existing:
-            await users_collection.insert_one(dict(SUPERIOR_SEED))
-            logging.info("Seeded Superior admin user: %s", SUPERIOR_SEED["email"])
-    except Exception as exc:  # noqa: BLE001
-        logging.warning("Seed on startup failed: %s", exc)
 
 
 # ==================== FIREBASE AUTH ENDPOINTS ====================
@@ -134,9 +102,10 @@ async def firebase_login(body: FirebaseLoginBody):
       2. Frontend grabs the ID token via firebaseUser.getIdToken()
       3. Frontend POSTs the token here
       4. Server verifies the token and looks up the MongoDB user by
-         firebase_uid OR by email (legacy seeded users like test@ecopest.com).
-      5. If no record exists, server creates one (default role = 'assistant'
-         unless the email matches the seeded Superior admin).
+         firebase_uid OR by email/phone.
+      5. If no record exists, server creates one.
+         - FIRST USER EVER → role = 'superior' (with employeeId ECO001)
+         - SUBSEQUENT USERS → role = 'assistant' (auto-generated employeeId)
     """
     try:
         decoded = verify_id_token(body.id_token)
@@ -154,7 +123,7 @@ async def firebase_login(body: FirebaseLoginBody):
     # 1. Match by firebase_uid (already linked)
     existing = await users_collection.find_one({"firebase_uid": firebase_uid}, {"_id": 0})
 
-    # 2. Match by email or phone (legacy seeded users, first-time login)
+    # 2. Match by email or phone (first-time login)
     if not existing:
         query = {"$or": []}
         if email:
@@ -175,19 +144,31 @@ async def firebase_login(body: FirebaseLoginBody):
         existing.update(updates)
         return existing
 
-    # 3. First-time user → create a new MongoDB record (role: assistant by default)
+    # 3. First-time user → create a new MongoDB record
+    # Check if this is the FIRST USER EVER (becomes superior admin)
+    total_users = await users_collection.count_documents({})
+    is_first_user = total_users == 0
+    
+    role = "superior" if is_first_user else "assistant"
+    employee_id = "ECO001" if is_first_user else f"ECO{str(total_users + 1).zfill(3)}"
+    
     new_user = {
         "id": str(uuid.uuid4()),
         "name": name,
         "email": email,
         "phone": phone,
         "password": "",  # Firebase owns auth
-        "role": "assistant",
-        "employeeId": "",
+        "role": role,
+        "employeeId": employee_id,
         "firebase_uid": firebase_uid,
         "createdAt": datetime.now(timezone.utc).isoformat(),
     }
     await users_collection.insert_one(dict(new_user))
+    
+    logging.info(
+        f"Created new user: {email or phone} as {role.upper()} (employeeId: {employee_id})"
+    )
+    
     return new_user
 
 
