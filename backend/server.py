@@ -5,11 +5,12 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
+import secrets
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional, Any, Dict
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 # Import models
 from models import (
@@ -262,6 +263,90 @@ async def simple_login(body: SimpleLoginBody):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     
     logging.info(f"Simple auth: User {body.email} logged in successfully")
+    
+    return user
+
+
+# ---------------------------------------------------------------------------
+# MAGIC LINK: Email Login with Token (No Firebase)
+# ---------------------------------------------------------------------------
+class MagicLinkRequestBody(BaseModel):
+    email: str
+
+
+class MagicLinkVerifyBody(BaseModel):
+    token: str
+
+
+# In-memory token storage (for demo - use Redis in production)
+magic_link_tokens = {}
+
+
+@api_router.post("/auth/magic-link/request")
+async def request_magic_link(body: MagicLinkRequestBody):
+    """Generate a magic link token for email login.
+    
+    For now, returns the link to display on screen.
+    Later, can be sent via email service.
+    """
+    email = body.email.strip().lower()
+    
+    # Check if user exists
+    user = await users_collection.find_one({"email": email}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="No account found with this email. Please register first.")
+    
+    # Generate secure token
+    token = secrets.token_urlsafe(32)
+    
+    # Store token with expiration (15 minutes)
+    magic_link_tokens[token] = {
+        "email": email,
+        "expires": datetime.now(timezone.utc) + timedelta(minutes=15),
+    }
+    
+    # Generate magic link
+    frontend_url = os.environ.get("FRONTEND_URL", "https://billing-preview-12.preview.emergentagent.com")
+    magic_link = f"{frontend_url}/magic-login?token={token}"
+    
+    logging.info(f"Magic link generated for {email}")
+    
+    # TODO: Send via email service (SendGrid, Mailgun, etc.)
+    # For now, return the link to display on screen
+    
+    return {
+        "message": "Magic link generated successfully",
+        "link": magic_link,
+        "expiresIn": "15 minutes",
+        "note": "Copy this link and open it in your browser. (Email sending will be added later)"
+    }
+
+
+@api_router.post("/auth/magic-link/verify")
+async def verify_magic_link(body: MagicLinkVerifyBody):
+    """Verify magic link token and log user in."""
+    token = body.token
+    
+    # Check if token exists
+    if token not in magic_link_tokens:
+        raise HTTPException(status_code=400, detail="Invalid or expired magic link")
+    
+    token_data = magic_link_tokens[token]
+    
+    # Check expiration
+    if datetime.now(timezone.utc) > token_data["expires"]:
+        del magic_link_tokens[token]
+        raise HTTPException(status_code=400, detail="Magic link has expired. Please request a new one.")
+    
+    # Get user
+    user = await users_collection.find_one({"email": token_data["email"]}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Delete token (one-time use)
+    del magic_link_tokens[token]
+    
+    logging.info(f"Magic link verified for {token_data['email']}")
     
     return user
 

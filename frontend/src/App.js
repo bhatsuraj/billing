@@ -5,6 +5,8 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import SimpleLoginPage from './pages/SimpleLoginPage';
 import SimpleRegisterPage from './pages/SimpleRegisterPage';
+import MagicLinkLoginPage from './pages/MagicLinkLoginPage';
+import MagicLoginVerifyPage from './pages/MagicLoginVerifyPage';
 import DashboardPage from './pages/DashboardPage';
 import './App.css';
 
@@ -31,6 +33,10 @@ function AppRoutes() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Magic Link Login (Email - No Firebase) */}
+        <Route path="/magic-login" element={currentUser ? <Navigate to="/dashboard" replace /> : <MagicLinkLoginPage />} />
+        <Route path="/magic-login/verify" element={<MagicLoginVerifyPage />} />
+        
         {/* Simple Auth (Temporary - No Firebase) */}
         <Route path="/login-simple" element={currentUser ? <Navigate to="/dashboard" replace /> : <SimpleLoginPage />} />
         <Route path="/register-simple" element={currentUser ? <Navigate to="/dashboard" replace /> : <SimpleRegisterPage />} />
@@ -42,8 +48,8 @@ function AppRoutes() {
         {/* Dashboard */}
         <Route path="/dashboard/*" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         
-        {/* Default - use simple login for now */}
-        <Route path="*" element={<Navigate to={currentUser ? "/dashboard" : "/login-simple"} replace />} />
+        {/* Default - use magic link login */}
+        <Route path="*" element={<Navigate to={currentUser ? "/dashboard" : "/magic-login"} replace />} />
       </Routes>
     </BrowserRouter>
   );
