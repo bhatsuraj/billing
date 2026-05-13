@@ -73,6 +73,7 @@ Internal full-stack billing/invoicing tool for a pest-control business (Eco Pest
 - E2E (login → add customer → save bill → reload) verified by testing agent (iteration 6).
 
 ## Recent Changelog
+- **2026-05-13** — Verify pass: fixed `busy is not defined` runtime error on RegisterPage (missing `useState` for `busy`). Frontend now compiles cleanly and `/register` renders. Backend `/api/auth/simple-register` + `/api/auth/simple-login` smoke-tested OK. Login + Register pages load end-to-end.
 - **2026-02-15** — Frontend wired to MongoDB via /api/*; AppContext refactored to diff-sync; loaded gate added; superior auto-seeded on backend startup.
 - **2026-02-15** — Bug fix: int-typed ids from `Date.now()` now coerced to strings server- and client-side; partial PUT on /api/company hardened (name optional with default).
 - **Earlier session** — A4 invoice layout, Cash/Tax toggle, Remarks field, "Enclosed Service Vouchers" footer, MICR fix, html2pdf page-flow fix.
