@@ -186,10 +186,6 @@ export default function SimpleLoginPage() {
                 {busy && <Loader2 size={14} className="animate-spin"/>}
                 Sign In
               </button>
-
-              <p className="text-xs text-slate-500 text-center">
-                Simple email/password login (temporary workaround while Firebase propagates)
-              </p>
             </div>
 
             <p className="mt-6 text-center text-slate-500 text-sm">
