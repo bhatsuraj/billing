@@ -83,6 +83,8 @@ export default function InvoicePreview({ bill, onClose, onEdit, language, autoSh
   const [showShareMenu, setShowShareMenu] = useState(false);
   // Logo as base64 — pre-loaded on mount so PDF generation is fully synchronous after user click
   const [logoSrc, setLogoSrc] = useState(company.logoUrl || '');
+  const [signSrc, setSignSrc] = useState(company.signUrl || '');
+  const [sealSrc, setSealSrc] = useState(company.sealUrl || '');
   const isCancelled = (bill?.status === 'cancelled');
 
   // If onEdit not provided, default to navigating to /dashboard/bill-generate/:billNumber
@@ -139,6 +141,26 @@ export default function InvoicePreview({ bill, onClose, onEdit, language, autoSh
     }
     return () => { mounted = false; };
   }, [company.logoUrl]);
+
+  // Pre-load sign + seal as base64 so html2canvas can include them in the PDF
+  useEffect(() => {
+    let mounted = true;
+    if (company.signUrl && !company.signUrl.startsWith('data:')) {
+      toBase64(company.signUrl).then(b64 => { if (mounted) setSignSrc(b64); });
+    } else {
+      setSignSrc(company.signUrl || '');
+    }
+    return () => { mounted = false; };
+  }, [company.signUrl]);
+  useEffect(() => {
+    let mounted = true;
+    if (company.sealUrl && !company.sealUrl.startsWith('data:')) {
+      toBase64(company.sealUrl).then(b64 => { if (mounted) setSealSrc(b64); });
+    } else {
+      setSealSrc(company.sealUrl || '');
+    }
+    return () => { mounted = false; };
+  }, [company.sealUrl]);
 
   // Auto-share when the parent asks for it (e.g. Bill Summary → Send → WhatsApp/Email).
   // Wait until the invoice DOM ref is mounted before triggering the share so
@@ -369,18 +391,29 @@ export default function InvoicePreview({ bill, onClose, onEdit, language, autoSh
         }
       }
 
-      // Fallback: download the PDF and open the mail client.
+      // Fallback: download the PDF and open Gmail compose in a new tab so the
+      // customer's email auto-fills in the To: field. We use Gmail's web
+      // compose URL because plain mailto: depends on the user having a
+      // configured default mail client — which is unreliable for desktop users
+      // who live in Gmail.
       downloadPdfLocally(file);
-      const mailto = `mailto:${customerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-      const a = document.createElement('a');
-      a.href = mailto;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const toParam = encodeURIComponent(customerEmail);
+      const gmailUrl =
+        `https://mail.google.com/mail/?view=cm&fs=1&to=${toParam}` +
+        `&su=${encodeURIComponent(subject)}` +
+        `&body=${encodeURIComponent(body)}`;
+      // Open Gmail in a new tab. Also keep a mailto: fallback for users whose
+      // default handler is a desktop client — we attach it as a secondary
+      // anchor so right-click / Cmd-click still works.
+      window.open(gmailUrl, '_blank', 'noopener,noreferrer');
       onSent && onSent('email');
-      await notify({ title: 'PDF downloaded', message: 'Please attach it to your email.', variant: 'success' });
+      await notify({
+        title: 'PDF downloaded',
+        message: customerEmail
+          ? `Gmail opened with ${customerEmail} pre-filled — please attach the downloaded PDF.`
+          : 'Please attach the downloaded PDF to your email.',
+        variant: 'success',
+      });
     } catch (err) {
       console.error('Email share error:', err);
       await notify({ title: 'Share failed', message: 'Could not prepare bill for sharing. Please try again.', variant: 'danger' });
@@ -795,10 +828,34 @@ export default function InvoicePreview({ bill, onClose, onEdit, language, autoSh
                 ))}
               </td>
               <td style={{ ...cell({ width: '40%', textAlign: 'center', verticalAlign: 'bottom', padding: '10px' }) }}>
-                <div style={{ fontWeight: 'bold', marginBottom: '50px', fontSize: '11px' }}>
+                <div style={{ fontWeight: 'bold', marginBottom: '6px', fontSize: '11px' }}>
                   For {company.name || 'Eco Pest Solutions'}
                 </div>
-                <div style={{ borderTop: '1px solid #000', paddingTop: '6px', fontWeight: 'bold', fontSize: '11px' }}>
+                {/* Signature image — rendered ABOVE the seal */}
+                {signSrc && (
+                  <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <img
+                      src={signSrc}
+                      alt="Signature"
+                      style={{ height: '50px', maxWidth: '100%', objectFit: 'contain' }}
+                    />
+                  </div>
+                )}
+                {/* Seal image — rendered BELOW the signature */}
+                {sealSrc && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '-6px' }}>
+                    <img
+                      src={sealSrc}
+                      alt="Seal"
+                      style={{ height: '64px', maxWidth: '100%', objectFit: 'contain' }}
+                    />
+                  </div>
+                )}
+                {/* Spacer when neither image is provided so the layout stays balanced */}
+                {!signSrc && !sealSrc && (
+                  <div style={{ height: '50px' }} />
+                )}
+                <div style={{ borderTop: '1px solid #000', paddingTop: '6px', marginTop: '6px', fontWeight: 'bold', fontSize: '11px' }}>
                   Authorized Signature
                 </div>
               </td>

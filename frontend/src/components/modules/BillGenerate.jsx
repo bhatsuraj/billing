@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp, LOCATION_OPTIONS } from '../../context/AppContext';
 import { t } from '../../i18n/translations';
-import { Plus, Trash2, Eye, ShieldCheck, X, ArrowLeft, Check } from 'lucide-react';
+import { Plus, Trash2, Eye, ShieldCheck, X, ArrowLeft, Check, Search, ChevronDown } from 'lucide-react';
 import InvoicePreview from './InvoicePreview';
 
 const VISIT_TYPES = [
@@ -90,6 +90,10 @@ export default function BillGenerate() {
   const [errorMsg, setErrorMsg]         = useState('');
   const [showAddService, setShowAddService] = useState(false);
   const [showDeleteService, setShowDeleteService] = useState(false);
+  // ─── Customer combobox state ──────────────────────────────────────────
+  const [customerComboOpen, setCustomerComboOpen] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const customerComboRef = useRef(null);
   // Inline confirmation for deleting a service (replaces the native browser confirm)
   const [confirmDeleteService, setConfirmDeleteService] = useState(null); // { id, name }
   const [newService, setNewService]     = useState({ name: '', description: '', rate: 1500 });
@@ -145,6 +149,46 @@ export default function BillGenerate() {
   };
 
   const updateCustomer = (k, v) => setCustomer(prev => ({ ...prev, [k]: v }));
+
+  // Close customer combobox on outside click
+  useEffect(() => {
+    if (!customerComboOpen) return;
+    const onDocClick = (e) => {
+      if (customerComboRef.current && !customerComboRef.current.contains(e.target)) {
+        setCustomerComboOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [customerComboOpen]);
+
+  // Top 3 most-recent customers shown by default; full filtered list when searching.
+  // "Recency" is inferred from createdAt where available, falling back to list order.
+  const topCustomers = useMemo(() => {
+    const sorted = [...customers].sort((a, b) => {
+      const aTs = a.createdAt || '';
+      const bTs = b.createdAt || '';
+      if (aTs && bTs) return bTs.localeCompare(aTs);
+      return 0;
+    });
+    return sorted.slice(0, 3);
+  }, [customers]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return topCustomers;
+    return customers.filter(c =>
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
+      (c.phone || '').includes(q)
+    );
+  }, [customerSearch, customers, topCustomers]);
+
+  const selectedCustomerLabel = useMemo(() => {
+    if (!selectedCustomerId) return '';
+    const c = customers.find(x => String(x.id) === String(selectedCustomerId));
+    return c ? `${c.name}${c.email ? ' · ' + c.email : ''}` : '';
+  }, [selectedCustomerId, customers]);
 
   // ─── Row helpers ───────────────────────────────────────────────────────
   const updateRow = (id, field, value) => {
@@ -409,15 +453,89 @@ export default function BillGenerate() {
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
             <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">{t(language, 'customerCompanyDetails')}</p>
 
-            <select data-testid="customer-select"
-              value={selectedCustomerId}
-              onChange={e => handleCustomerSelect(e.target.value)}
-              className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500 mb-3">
-              <option value="">— Select a saved customer (or just type below) —</option>
-              {customers.map(c => (
-                <option key={c.id} value={String(c.id)}>{`${c.name} · ${c.email || ''}`}</option>
-              ))}
-            </select>
+            {/* Customer combobox — top 3 by default, search to see all */}
+            <div className="relative mb-3" ref={customerComboRef}>
+              <button
+                type="button"
+                data-testid="customer-select"
+                onClick={() => { setCustomerComboOpen(o => !o); setCustomerSearch(''); }}
+                className="w-full flex items-center justify-between gap-2 border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500 hover:bg-slate-50 transition-colors">
+                <span className={selectedCustomerLabel ? 'text-slate-900 truncate' : 'text-slate-400'}>
+                  {selectedCustomerLabel || '— Select a saved customer (or just type below) —'}
+                </span>
+                <ChevronDown size={16} className={`text-slate-400 flex-shrink-0 transition-transform ${customerComboOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {customerComboOpen && (
+                <div
+                  data-testid="customer-select-popover"
+                  className="absolute left-0 right-0 mt-1 bg-white rounded-xl border border-slate-200 shadow-xl z-30 overflow-hidden">
+                  {/* Search */}
+                  <div className="relative p-2 border-b border-slate-100">
+                    <Search size={14} className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      autoFocus
+                      data-testid="customer-search-input"
+                      type="text"
+                      value={customerSearch}
+                      onChange={e => setCustomerSearch(e.target.value)}
+                      placeholder="Search by name, email or phone..."
+                      className="w-full pl-8 pr-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500"
+                    />
+                  </div>
+
+                  {/* Hint when not searching */}
+                  {!customerSearch.trim() && customers.length > 3 && (
+                    <div className="px-3 py-1.5 text-[11px] uppercase tracking-wider text-slate-400 bg-slate-50 border-b border-slate-100">
+                      Showing top 3 · type to search all {customers.length}
+                    </div>
+                  )}
+
+                  {/* List */}
+                  <div className="max-h-64 overflow-y-auto">
+                    {filteredCustomers.length === 0 ? (
+                      <div className="px-3 py-6 text-center text-sm text-slate-400">
+                        No matching customers
+                      </div>
+                    ) : (
+                      filteredCustomers.map(c => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          data-testid={`customer-option-${c.id}`}
+                          onClick={() => {
+                            handleCustomerSelect(c.id);
+                            setCustomerComboOpen(false);
+                            setCustomerSearch('');
+                          }}
+                          className={`w-full text-left px-3 py-2.5 hover:bg-green-50 transition-colors border-b border-slate-50 last:border-b-0 ${
+                            String(selectedCustomerId) === String(c.id) ? 'bg-green-50' : ''
+                          }`}>
+                          <p className="text-sm font-semibold text-slate-900 truncate">{c.name}</p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {[c.email, c.phone].filter(Boolean).join(' · ') || '—'}
+                          </p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  {selectedCustomerId && (
+                    <div className="border-t border-slate-100 p-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleCustomerSelect('');
+                          setCustomerComboOpen(false);
+                          setCustomerSearch('');
+                        }}
+                        className="w-full text-xs text-red-500 hover:text-red-700 font-medium py-1.5">
+                        Clear selection
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* All fields are editable, regardless of whether customer was picked from dropdown or typed manually */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

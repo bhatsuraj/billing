@@ -28,6 +28,8 @@ export const DEFAULT_COMPANY = {
   ifscCode: '',
   micrCode: '',
   logoUrl: 'https://customer-assets.emergentagent.com/job_pest-bill-pro/artifacts/6rlfc41s_Eco_logo.png',
+  signUrl: '',   // Authorised signature image (shown above the seal on invoice)
+  sealUrl: '',   // Company seal / stamp image (shown below the signature)
 };
 
 // Location options for the description dropdown — used in BillGenerate

@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { useApp, DEFAULT_COMPANY } from '../../context/AppContext';
-import { Save, Upload, Building2, CreditCard, Percent } from 'lucide-react';
+import { Save, Upload, Building2, CreditCard, Percent, PenLine, Stamp } from 'lucide-react';
 
 // Hoisted out of the parent so the input never re-mounts on each render — prevents focus loss.
 const Field = ({ label, field, type = 'text', placeholder = '', value, onChange, suffix }) => (
@@ -27,7 +27,11 @@ export default function CompanyProfile() {
   const [profile, setProfile] = useState(() => getCompanyProfile());
   const [success, setSuccess] = useState('');
   const [logoPreview, setLogoPreview] = useState(profile.logoUrl || '');
+  const [signPreview, setSignPreview] = useState(profile.signUrl || '');
+  const [sealPreview, setSealPreview] = useState(profile.sealUrl || '');
   const fileRef = useRef(null);
+  const signFileRef = useRef(null);
+  const sealFileRef = useRef(null);
 
   const set = (k, v) => setProfile(p => ({ ...p, [k]: v }));
 
@@ -38,6 +42,17 @@ export default function CompanyProfile() {
     reader.onloadend = () => {
       setLogoPreview(reader.result);
       set('logoUrl', reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleImageUpload = (field, setPreview) => (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setPreview(reader.result);
+      set(field, reader.result);
     };
     reader.readAsDataURL(file);
   };
@@ -167,6 +182,96 @@ export default function CompanyProfile() {
           <p className="text-xs text-slate-400 mt-3">
             ℹ These rates are used automatically when generating Tax Invoices. Change here → click <b>Save Profile</b> → next bill will reflect new rates.
           </p>
+        </div>
+
+        {/* Signature & Seal */}
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-5">
+          <div className="flex items-center gap-2 mb-4">
+            <PenLine size={16} className="text-green-700" />
+            <h3 className="font-bold text-slate-900 text-sm">Authorised Signature & Company Seal</h3>
+          </div>
+          <p className="text-xs text-slate-500 mb-4">
+            Upload a transparent PNG/JPG for each. On every invoice the <b>signature is rendered on top</b> and the <b>seal directly below it</b>.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            {/* Signature */}
+            <div className="flex flex-col items-center gap-3">
+              <div className="flex items-center gap-2 self-start">
+                <PenLine size={14} className="text-slate-500" />
+                <span className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Signature (top)</span>
+              </div>
+              <div className="w-full h-28 border-2 border-dashed border-slate-300 rounded-2xl flex items-center justify-center overflow-hidden bg-slate-50">
+                {signPreview
+                  ? <img src={signPreview} alt="Signature" data-testid="sign-preview" className="max-w-full max-h-full object-contain" />
+                  : <span className="text-xs text-slate-400">No signature uploaded</span>
+                }
+              </div>
+              <div className="flex items-center gap-2 self-stretch">
+                <button
+                  data-testid="upload-sign-button"
+                  onClick={() => signFileRef.current?.click()}
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-slate-300 rounded-xl text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+                  <Upload size={14} /> Upload
+                </button>
+                {signPreview && (
+                  <button
+                    data-testid="remove-sign-button"
+                    onClick={() => { setSignPreview(''); set('signUrl', ''); }}
+                    className="px-3 py-2 border border-red-200 text-red-600 rounded-xl text-sm hover:bg-red-50 transition-colors">
+                    Remove
+                  </button>
+                )}
+                <input ref={signFileRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload('signUrl', setSignPreview)} />
+              </div>
+            </div>
+
+            {/* Seal */}
+            <div className="flex flex-col items-center gap-3">
+              <div className="flex items-center gap-2 self-start">
+                <Stamp size={14} className="text-slate-500" />
+                <span className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Seal (bottom)</span>
+              </div>
+              <div className="w-full h-28 border-2 border-dashed border-slate-300 rounded-2xl flex items-center justify-center overflow-hidden bg-slate-50">
+                {sealPreview
+                  ? <img src={sealPreview} alt="Seal" data-testid="seal-preview" className="max-w-full max-h-full object-contain" />
+                  : <span className="text-xs text-slate-400">No seal uploaded</span>
+                }
+              </div>
+              <div className="flex items-center gap-2 self-stretch">
+                <button
+                  data-testid="upload-seal-button"
+                  onClick={() => sealFileRef.current?.click()}
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 border border-slate-300 rounded-xl text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+                  <Upload size={14} /> Upload
+                </button>
+                {sealPreview && (
+                  <button
+                    data-testid="remove-seal-button"
+                    onClick={() => { setSealPreview(''); set('sealUrl', ''); }}
+                    className="px-3 py-2 border border-red-200 text-red-600 rounded-xl text-sm hover:bg-red-50 transition-colors">
+                    Remove
+                  </button>
+                )}
+                <input ref={sealFileRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload('sealUrl', setSealPreview)} />
+              </div>
+            </div>
+          </div>
+
+          {/* Live invoice-style preview */}
+          {(signPreview || sealPreview) && (
+            <div className="mt-6 flex flex-col items-center gap-1 p-4 border border-slate-200 rounded-xl bg-slate-50/60">
+              <p className="text-[11px] uppercase tracking-wider text-slate-400 mb-2">Invoice footer preview</p>
+              <div className="text-xs font-bold text-slate-700">For {profile.name || 'Eco Pest Solutions'}</div>
+              {signPreview && (
+                <img src={signPreview} alt="Sign" className="h-12 object-contain mt-1" />
+              )}
+              {sealPreview && (
+                <img src={sealPreview} alt="Seal" className="h-16 object-contain -mt-1" />
+              )}
+              <div className="border-t border-slate-400 pt-1 mt-1 px-6 text-[11px] font-bold text-slate-700">Authorised Signature</div>
+            </div>
+          )}
         </div>
 
         {/* Bank Details */}

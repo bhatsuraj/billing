@@ -20,7 +20,7 @@ const getMonthKey = (dateStr) => {
 };
 
 export default function BillSummary() {
-  const { language, getBills, tick, cancelBill, markBillSent } = useApp();
+  const { language, getBills, tick, cancelBill, markBillSent, getCustomers } = useApp();
   const { notify, confirm } = useConfirm();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -32,6 +32,7 @@ export default function BillSummary() {
   const [previewAutoShare, setPreviewAutoShare] = useState(null); // 'whatsapp' | 'email' | null
   const [exportOpen, setExportOpen] = useState(false);
   const [sendOpenId, setSendOpenId] = useState(null);
+  const [sendModalBill, setSendModalBill] = useState(null);
   const exportBtnRef = useRef(null);
   const sendMenuRef = useRef(null);
 
@@ -51,7 +52,8 @@ export default function BillSummary() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [exportOpen]);
 
-  // Close per-row send menu on outside click
+  // Close per-row send menu on outside click (legacy inline dropdown — kept
+  // to avoid touching unrelated code; the new flow uses a centered modal).
   useEffect(() => {
     if (!sendOpenId) return;
     const onDocClick = (e) => {
@@ -61,16 +63,42 @@ export default function BillSummary() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [sendOpenId]);
 
+  // Enrich the bill with the customer's email & phone, looked up from the
+  // saved Customers collection. This guarantees the WhatsApp/Email share
+  // gets the contact details auto-filled even if the bill itself was missing them.
+  const enrichBillWithCustomer = (bill) => {
+    const customers = getCustomers();
+    const match = customers.find(c =>
+      (bill.customerId && String(c.id) === String(bill.customerId)) ||
+      (bill.customerName && String(c.name || '').toLowerCase() === String(bill.customerName || '').toLowerCase())
+    );
+    return {
+      ...bill,
+      customerPhone: bill.customerPhone || match?.phone || '',
+      customerEmail: bill.customerEmail || match?.email || '',
+      customerAddress: bill.customerAddress || match?.address || '',
+    };
+  };
+
+  const openSendModal = (bill) => {
+    setSendOpenId(null);
+    setSendModalBill(enrichBillWithCustomer(bill));
+  };
+
   const sendViaWhatsApp = (bill) => {
+    const enriched = enrichBillWithCustomer(bill);
+    setSendModalBill(null);
     setSendOpenId(null);
     setPreviewAutoShare('whatsapp');
-    setPreviewBill(bill);
+    setPreviewBill(enriched);
   };
 
   const sendViaEmail = (bill) => {
+    const enriched = enrichBillWithCustomer(bill);
+    setSendModalBill(null);
     setSendOpenId(null);
     setPreviewAutoShare('email');
-    setPreviewBill(bill);
+    setPreviewBill(enriched);
   };
 
   const closePreview = () => {
@@ -335,55 +363,20 @@ export default function BillSummary() {
                             {t(language, 'viewBill')}
                           </button>
 
-                          {/* Send / Resend dropdown */}
+                          {/* Send / Resend — opens a centered pop-style modal */}
                           {!isCancelled && (
-                            <div className="relative" ref={sendOpenId === bill.id ? sendMenuRef : null}>
-                              <button
-                                data-testid={`send-bill-${bill.id}`}
-                                onClick={() => setSendOpenId(sendOpenId === bill.id ? null : bill.id)}
-                                title={(bill.sentChannels?.length) ? 'Resend invoice' : 'Send invoice to customer'}
-                                className={`flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                                  bill.sentChannels?.length
-                                    ? 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
-                                    : 'text-blue-700 bg-blue-50 hover:bg-blue-100'
-                                }`}>
-                                <SendIcon size={12} />
-                                {bill.sentChannels?.length ? t(language, 'resend') : t(language, 'send')}
-                              </button>
-                              {sendOpenId === bill.id && (
-                                <div
-                                  data-testid={`send-menu-${bill.id}`}
-                                  className="absolute right-0 mt-1 w-44 bg-white rounded-xl border border-slate-200 shadow-lg z-30 overflow-hidden">
-                                  <div className="px-3 py-2 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-100">
-                                    {t(language, 'sendVia')}
-                                  </div>
-                                  <button
-                                    data-testid={`send-whatsapp-${bill.id}`}
-                                    onClick={() => sendViaWhatsApp(bill)}
-                                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-green-50 transition-colors">
-                                    <MessageCircle size={14} className="text-green-600" />
-                                    <div className="flex-1">
-                                      <p className="font-semibold">{t(language, 'sendViaWhatsApp')}</p>
-                                      {bill.sentChannels?.includes('whatsapp') && (
-                                        <p className="text-[10px] text-slate-400">Already sent — will resend</p>
-                                      )}
-                                    </div>
-                                  </button>
-                                  <button
-                                    data-testid={`send-email-${bill.id}`}
-                                    onClick={() => sendViaEmail(bill)}
-                                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-blue-50 transition-colors border-t border-slate-100">
-                                    <Mail size={14} className="text-blue-600" />
-                                    <div className="flex-1">
-                                      <p className="font-semibold">{t(language, 'sendViaEmailLabel')}</p>
-                                      {bill.sentChannels?.includes('email') && (
-                                        <p className="text-[10px] text-slate-400">Already sent — will resend</p>
-                                      )}
-                                    </div>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            <button
+                              data-testid={`send-bill-${bill.id}`}
+                              onClick={() => openSendModal(bill)}
+                              title={(bill.sentChannels?.length) ? 'Resend invoice' : 'Send invoice to customer'}
+                              className={`flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                                bill.sentChannels?.length
+                                  ? 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
+                                  : 'text-blue-700 bg-blue-50 hover:bg-blue-100'
+                              }`}>
+                              <SendIcon size={12} />
+                              {bill.sentChannels?.length ? t(language, 'resend') : t(language, 'send')}
+                            </button>
                           )}
 
                           {!isCancelled && (
@@ -401,6 +394,85 @@ export default function BillSummary() {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Send (WhatsApp / Email) — centered pop modal */}
+      {sendModalBill && (
+        <div
+          data-testid="send-modal-overlay"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 fade-in"
+          onClick={() => setSendModalBill(null)}>
+          <div
+            data-testid="send-modal"
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden pop-in">
+            <div className="px-6 pt-6 pb-2">
+              <div className="flex items-center justify-between mb-1">
+                <h3 className="text-xl font-bold text-slate-900" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                  {sendModalBill.sentChannels?.length ? t(language, 'resend') : t(language, 'send')} invoice
+                </h3>
+                <button
+                  data-testid="send-modal-close"
+                  onClick={() => setSendModalBill(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors">
+                  ×
+                </button>
+              </div>
+              <p className="text-sm text-slate-500">
+                <span className="font-mono font-semibold text-green-700">{sendModalBill.billNumber}</span>
+                {' · '}{sendModalBill.customerName || 'Customer'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 p-5">
+              {/* WhatsApp */}
+              <button
+                data-testid="send-modal-whatsapp"
+                onClick={() => sendViaWhatsApp(sendModalBill)}
+                className="group relative flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-slate-200 hover:border-green-500 hover:bg-green-50 hover:shadow-lg hover:-translate-y-0.5 transition-all">
+                <div className="w-14 h-14 rounded-2xl bg-green-100 group-hover:bg-green-500 flex items-center justify-center transition-colors">
+                  <MessageCircle size={26} className="text-green-600 group-hover:text-white transition-colors" />
+                </div>
+                <p className="text-sm font-bold text-slate-900">{t(language, 'sendViaWhatsApp')}</p>
+                {sendModalBill.customerPhone ? (
+                  <p className="text-[11px] text-slate-500 truncate max-w-full px-2">{sendModalBill.customerPhone}</p>
+                ) : (
+                  <p className="text-[11px] text-amber-600 italic">No phone on file</p>
+                )}
+                {sendModalBill.sentChannels?.includes('whatsapp') && (
+                  <span className="absolute top-2 right-2 text-[10px] font-bold uppercase bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-md">
+                    Sent
+                  </span>
+                )}
+              </button>
+
+              {/* Email */}
+              <button
+                data-testid="send-modal-email"
+                onClick={() => sendViaEmail(sendModalBill)}
+                className="group relative flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-slate-200 hover:border-blue-500 hover:bg-blue-50 hover:shadow-lg hover:-translate-y-0.5 transition-all">
+                <div className="w-14 h-14 rounded-2xl bg-blue-100 group-hover:bg-blue-500 flex items-center justify-center transition-colors">
+                  <Mail size={26} className="text-blue-600 group-hover:text-white transition-colors" />
+                </div>
+                <p className="text-sm font-bold text-slate-900">{t(language, 'sendViaEmailLabel')}</p>
+                {sendModalBill.customerEmail ? (
+                  <p className="text-[11px] text-slate-500 truncate max-w-full px-2">{sendModalBill.customerEmail}</p>
+                ) : (
+                  <p className="text-[11px] text-amber-600 italic">No email on file</p>
+                )}
+                {sendModalBill.sentChannels?.includes('email') && (
+                  <span className="absolute top-2 right-2 text-[10px] font-bold uppercase bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-md">
+                    Sent
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <p className="px-6 pb-5 text-[11px] text-slate-400 text-center">
+              The invoice PDF will be generated and attached automatically.
+            </p>
           </div>
         </div>
       )}
