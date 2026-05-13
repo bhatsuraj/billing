@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { t } from '../i18n/translations';
 import { Leaf, User, Mail, Lock, Globe, Shield, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import PhoneInput, { isValidE164Phone } from '../components/ui/phone-input';
+import { isStrongPassword, PASSWORD_RULE_TEXT } from '../lib/password';
 
 const LANG_OPTIONS = [
   { code: 'en', label: 'English' },
@@ -45,7 +46,11 @@ export default function RegisterPage() {
     return () => { active = false; };
   }, [navigate]);
 
-  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    // Force emails to lowercase as the user types.
+    setForm({ ...form, [name]: name === 'email' ? value.toLowerCase() : value });
+  };
 
   const handleRegister = async () => {
     setError('');
@@ -66,8 +71,8 @@ export default function RegisterPage() {
       return;
     }
     
-    if (form.password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (!isStrongPassword(form.password)) {
+      setError(PASSWORD_RULE_TEXT);
       return;
     }
 
@@ -75,9 +80,9 @@ export default function RegisterPage() {
     try {
       const { data } = await axios.post(`${API}/auth/simple-register`, {
         name: form.name.trim(),
-        email: form.email.trim(),
+        email: form.email.trim().toLowerCase(),
         phone: form.phone.trim(),
-        password: form.password.trim(),
+        password: form.password,
       });
       
       setSuccess(`Account created successfully! You are Superior Admin (${data.employeeId}). Redirecting to login...`);
@@ -200,7 +205,8 @@ export default function RegisterPage() {
                   <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input name="password" type={showPassword ? "text" : "password"}
                     className="w-full pl-10 pr-12 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
-                    placeholder="At least 6 characters" value={form.password} onChange={handleChange} />
+                    placeholder="Min 8 chars, letters + numbers + @ ! #"
+                    value={form.password} onChange={handleChange} />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
@@ -208,6 +214,7 @@ export default function RegisterPage() {
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
+                <p className="mt-1.5 text-xs text-slate-500">{PASSWORD_RULE_TEXT}</p>
               </div>
 
               {error && (

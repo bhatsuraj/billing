@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { Plus, X, Shield, UserCheck, User, Trash2, Lock, Mail, Phone as PhoneIcon, Loader2, AlertCircle, Eye, EyeOff, Download, FileDown } from 'lucide-react';
 import PhoneInput, { isValidE164Phone } from '../ui/phone-input';
 import { useConfirm } from '../ui/confirm-dialog';
+import { isStrongPassword, PASSWORD_RULE_TEXT } from '../../lib/password';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -100,44 +101,45 @@ export default function AdminManagement() {
 
   const handleAdd = async () => {
     setError('');
-    
+
     if (!form.name.trim() || !form.email.trim() || !form.phone.trim() || !form.password.trim()) {
       setError('All fields are required including password.');
       return;
     }
-    
+
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
       setError('Enter a valid email address.');
       return;
     }
-    
+
     if (!isValidE164Phone(form.phone)) {
       setError('Enter a valid phone number with country code (e.g., +919876543210)');
       return;
     }
-    
-    if (form.password.length < 6) {
-      setError('Password must be at least 6 characters.');
+
+    if (!isStrongPassword(form.password)) {
+      setError(PASSWORD_RULE_TEXT);
       return;
     }
 
     setBusy(true);
     try {
+      const emailLc = form.email.trim().toLowerCase();
       const { data } = await axios.post(`${API}/auth/create-assistant`, {
         name: form.name.trim(),
-        email: form.email.trim(),
+        email: emailLc,
         phone: form.phone.trim(),
-        password: form.password.trim(),
+        password: form.password,
       });
-      
-      setSuccess(`Assistant ${form.name} (${data.employeeId}) added successfully! They can now login with email: ${form.email}`);
+
+      setSuccess(`Assistant ${form.name} (${data.employeeId}) added successfully! They can now login with email: ${emailLc}`);
       // Keep the plaintext credentials in memory so the Superior can download
       // a one-time credentials PDF for the new assistant.
       setLastCreated({
         name: form.name.trim(),
-        email: form.email.trim(),
+        email: emailLc,
         phone: form.phone.trim(),
-        password: form.password.trim(),
+        password: form.password,
         employeeId: data.employeeId,
         role: 'assistant',
       });
@@ -375,7 +377,7 @@ export default function AdminManagement() {
                   <input
                     type="email"
                     value={form.email}
-                    onChange={e => setForm({ ...form, email: e.target.value })}
+                    onChange={e => setForm({ ...form, email: e.target.value.toLowerCase() })}
                     className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                     placeholder="john@example.com" />
                 </div>
@@ -401,7 +403,7 @@ export default function AdminManagement() {
                     value={form.password}
                     onChange={e => setForm({ ...form, password: e.target.value })}
                     className="w-full pl-10 pr-12 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
-                    placeholder="At least 6 characters" />
+                    placeholder="Min 8 chars, letters + numbers + @ ! #" />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
@@ -409,7 +411,7 @@ export default function AdminManagement() {
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-                <p className="text-xs text-slate-500 mt-1">This will be their login password</p>
+                <p className="text-xs text-slate-500 mt-1">{PASSWORD_RULE_TEXT}</p>
               </div>
 
               {error && (

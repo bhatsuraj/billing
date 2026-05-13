@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import re
 import logging
 import secrets
 from pathlib import Path
@@ -55,6 +56,26 @@ def _ensure_str_id(doc: dict) -> dict:
     else:
         doc["id"] = str(raw)
     return doc
+
+
+# Strong password rule: min 8 chars with a mix of letters, numbers and at
+# least one special character from @!#$%^&*().
+_PASSWORD_SPECIALS = "@!#$%^&*()"
+_PASSWORD_RE = re.compile(
+    r"^(?=.*[A-Za-z])(?=.*\d)(?=.*[" + re.escape(_PASSWORD_SPECIALS) + r"]).{8,}$"
+)
+
+
+def _validate_password(password: str) -> None:
+    """Raise HTTP 400 if the password doesn't meet the strength policy."""
+    if not _PASSWORD_RE.match(password or ""):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Password must be at least 8 characters and include letters, "
+                "numbers, and a special character (e.g. @ ! #)."
+            ),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -231,32 +252,38 @@ async def simple_register(body: SimpleRegisterBody):
             detail="Registration is closed. A Superior Admin already exists. Please contact the administrator.",
         )
 
+    email_norm = (body.email or "").strip().lower()
+    phone_norm = (body.phone or "").strip()
+    _validate_password(body.password)
+
     # Check if email already exists (paranoia — shouldn't happen on first user)
-    existing = await users_collection.find_one({"email": body.email}, {"_id": 0})
+    existing = await users_collection.find_one(
+        {"email": {"$regex": f"^{re.escape(email_norm)}$", "$options": "i"}}, {"_id": 0}
+    )
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
-    
+
     role = "superior"
     employee_id = "ECO001"
-    
+
     new_user = {
         "id": str(uuid.uuid4()),
         "name": body.name,
-        "email": body.email,
-        "phone": body.phone or "",
+        "email": email_norm,
+        "phone": phone_norm,
         "password": body.password,  # Plain text for now (temporary)
         "role": role,
         "employeeId": employee_id,
         "firebase_uid": "",
         "createdAt": datetime.now(timezone.utc).isoformat(),
     }
-    
+
     await users_collection.insert_one(dict(new_user))
-    
+
     logging.info(
-        f"Simple auth: Created FIRST user {body.email} as {role.upper()} ({employee_id})"
+        f"Simple auth: Created FIRST user {email_norm} as {role.upper()} ({employee_id})"
     )
-    
+
     return {"message": "Registration successful", "role": role, "employeeId": employee_id}
 
 
@@ -274,7 +301,13 @@ async def create_assistant(body: SimpleRegisterBody):
             detail="No Superior Admin exists yet. Please register the first user via the Register page.",
         )
 
-    existing = await users_collection.find_one({"email": body.email}, {"_id": 0})
+    email_norm = (body.email or "").strip().lower()
+    phone_norm = (body.phone or "").strip()
+    _validate_password(body.password)
+
+    existing = await users_collection.find_one(
+        {"email": {"$regex": f"^{re.escape(email_norm)}$", "$options": "i"}}, {"_id": 0}
+    )
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
@@ -284,8 +317,8 @@ async def create_assistant(body: SimpleRegisterBody):
     new_user = {
         "id": str(uuid.uuid4()),
         "name": body.name,
-        "email": body.email,
-        "phone": body.phone or "",
+        "email": email_norm,
+        "phone": phone_norm,
         "password": body.password,
         "role": "assistant",
         "employeeId": employee_id,
@@ -294,27 +327,45 @@ async def create_assistant(body: SimpleRegisterBody):
     }
 
     await users_collection.insert_one(dict(new_user))
-    logging.info(f"Admin: Created assistant {body.email} ({employee_id})")
+    logging.info(f"Admin: Created assistant {email_norm} ({employee_id})")
     return {"message": "Assistant created", "role": "assistant", "employeeId": employee_id}
 
 
 @api_router.post("/auth/simple-login")
 async def simple_login(body: SimpleLoginBody):
-    """Temporary login endpoint for testing while Firebase propagates.
-    
-    Validates email/password against MongoDB and returns user record.
+    """Login with email OR phone + password.
+
+    The frontend sends the user-typed identifier in the `email` field — we
+    detect whether it looks like an email (contains '@') and search the users
+    collection accordingly. Emails are matched case-insensitively.
     """
-    user = await users_collection.find_one({"email": body.email}, {"_id": 0})
-    
+    identifier = (body.email or "").strip()
+    if not identifier:
+        raise HTTPException(status_code=400, detail="Email or phone is required")
+
+    if "@" in identifier:
+        # Treat as email — match case-insensitively to support legacy records.
+        email_lc = identifier.lower()
+        query = {"email": {"$regex": f"^{re.escape(email_lc)}$", "$options": "i"}}
+    else:
+        # Treat as phone — match exact, or with leading '+' tolerated
+        digits = re.sub(r"\D", "", identifier)
+        candidates = {identifier}
+        if digits:
+            candidates.add(digits)
+            candidates.add(f"+{digits}")
+        query = {"phone": {"$in": list(candidates)}}
+
+    user = await users_collection.find_one(query, {"_id": 0})
+
     if not user:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    
-    # Check password (plain text for now)
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
     if user.get("password") != body.password:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    
-    logging.info(f"Simple auth: User {body.email} logged in successfully")
-    
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    logging.info(f"Simple auth: User {identifier} logged in successfully")
+
     return user
 
 
@@ -484,8 +535,7 @@ class PasswordChangeBody(BaseModel):
 @api_router.put("/users/{user_id}/password")
 async def change_user_password(user_id: str, body: PasswordChangeBody):
     """Change the password for a user. Verifies the current password first."""
-    if len(body.new_password) < 6:
-        raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
+    _validate_password(body.new_password)
 
     user = await users_collection.find_one({"id": str(user_id)}, {"_id": 0})
     if not user:

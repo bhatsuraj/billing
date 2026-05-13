@@ -425,7 +425,7 @@ export default function BillGenerate() {
                 value={customer.name} onChange={e => updateCustomer('name', e.target.value)}
                 className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500" />
               <input data-testid="customer-email-input" type="email" placeholder="Email"
-                value={customer.email} onChange={e => updateCustomer('email', e.target.value)}
+                value={customer.email} onChange={e => updateCustomer('email', e.target.value.toLowerCase())}
                 className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500" />
               <input data-testid="customer-phone-input" type="tel" placeholder="Phone (optional)" maxLength={10}
                 value={customer.phone} onChange={e => updateCustomer('phone', e.target.value)}

@@ -52,7 +52,10 @@ export default function Customers() {
 
   const setField = (name, value) => setForm(prev => ({
     ...prev,
-    [name]: name === 'gstNumber' ? String(value).toUpperCase() : value,
+    [name]:
+      name === 'gstNumber' ? String(value).toUpperCase() :
+      name === 'email'     ? String(value).toLowerCase() :
+      value,
   }));
 
   const openAdd = () => { setForm(emptyForm); setEditId(null); setError(''); setShowModal(true); };

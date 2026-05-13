@@ -38,26 +38,28 @@ export default function SimpleLoginPage() {
     return () => { active = false; };
   }, []);
 
+  const onIdentifierChange = (e) => {
+    const v = e.target.value;
+    // If it looks like an email (contains @ or letters), keep it lowercase.
+    setEmail(v.includes('@') ? v.toLowerCase() : v);
+  };
+
   const handleLogin = async () => {
     setError('');
-    
-    if (!email.trim() || !password.trim()) {
-      setError('Please enter both email and password.');
-      return;
-    }
 
-    if (!email.includes('@')) {
-      setError('Please enter a valid email address.');
+    const identifier = email.trim();
+    if (!identifier || !password.trim()) {
+      setError('Please enter your email or phone and password.');
       return;
     }
 
     setBusy(true);
     try {
       const { data } = await axios.post(`${API}/auth/simple-login`, {
-        email: email.trim(),
-        password: password.trim(),
+        email: identifier.includes('@') ? identifier.toLowerCase() : identifier,
+        password: password,
       });
-      
+
       login(data);
       navigate('/dashboard');
     } catch (e) {
@@ -131,18 +133,20 @@ export default function SimpleLoginPage() {
             <p className="text-slate-500 mb-6 text-sm">Sign in to your billing account</p>
 
             <div className="space-y-4">
-              {/* Email Field */}
+              {/* Email / Phone Field */}
               <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">Email Address</label>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Email or Phone</label>
                 <div className="relative">
                   <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
-                    type="email"
+                    type="text"
+                    autoComplete="username"
                     className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
-                    placeholder="you@example.com"
+                    placeholder="you@example.com or +919876543210"
                     value={email}
-                    onChange={e => setEmail(e.target.value)}
+                    onChange={onIdentifierChange}
                     onKeyDown={e => e.key === 'Enter' && handleLogin()}
+                    data-testid="login-identifier-input"
                   />
                 </div>
               </div>

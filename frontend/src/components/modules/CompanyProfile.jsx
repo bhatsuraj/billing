@@ -138,7 +138,7 @@ export default function CompanyProfile() {
             <Field label="Primary Phone"  field="phone1"    placeholder="9876543210"      value={profile.phone1}    onChange={e => set('phone1', e.target.value)} />
             <Field label="Phone 2"        field="phone2"    placeholder="9876543210"      value={profile.phone2}    onChange={e => set('phone2', e.target.value)} />
             <Field label="Phone 3"        field="phone3"    placeholder=""                value={profile.phone3}    onChange={e => set('phone3', e.target.value)} />
-            <Field label="Email"          field="email"     type="email" placeholder="email@company.com" value={profile.email} onChange={e => set('email', e.target.value)} />
+            <Field label="Email"          field="email"     type="email" placeholder="email@company.com" value={profile.email} onChange={e => set('email', e.target.value.toLowerCase())} />
             <div className="sm:col-span-2">
               <Field label="Website" field="website" placeholder="www.yourcompany.com"
                 value={profile.website} onChange={e => set('website', e.target.value)} />

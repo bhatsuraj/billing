@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/translations';
 import { User, Mail, Phone, BadgeCheck, Save, Shield, Lock, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
+import { isStrongPassword, PASSWORD_RULE_TEXT } from '../../lib/password';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -43,8 +44,8 @@ export default function MyAccount() {
     if (!pwd.current || !pwd.next || !pwd.confirm) {
       setPwdError('All password fields are required.'); return;
     }
-    if (pwd.next.length < 6) {
-      setPwdError('New password must be at least 6 characters.'); return;
+    if (pwd.next.length < 8 || !isStrongPassword(pwd.next)) {
+      setPwdError(PASSWORD_RULE_TEXT); return;
     }
     if (pwd.next !== pwd.confirm) {
       setPwdError('New password and confirmation do not match.'); return;
@@ -156,7 +157,7 @@ export default function MyAccount() {
           <div className="relative">
             <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input data-testid="account-email-input" type="email"
-              value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}
+              value={form.email} onChange={e => setForm({ ...form, email: e.target.value.toLowerCase() })}
               className="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500" />
           </div>
         </div>
@@ -188,7 +189,7 @@ export default function MyAccount() {
 
         {[
           { key: 'current', label: 'Current Password', placeholder: 'Enter current password' },
-          { key: 'next', label: 'New Password', placeholder: 'At least 6 characters' },
+          { key: 'next', label: 'New Password', placeholder: 'Min 8 chars, letters + numbers + @ ! #' },
           { key: 'confirm', label: 'Confirm New Password', placeholder: 'Re-enter new password' },
         ].map(({ key, label, placeholder }) => (
           <div key={key}>
@@ -211,6 +212,9 @@ export default function MyAccount() {
                 {showPwd[key] ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
+            {key === 'next' && (
+              <p className="mt-1.5 text-xs text-slate-500">{PASSWORD_RULE_TEXT}</p>
+            )}
           </div>
         ))}
 
