@@ -459,6 +459,49 @@ async def delete_user(user_id: str):
     return {"message": "User deleted successfully"}
 
 
+class RoleChangeBody(BaseModel):
+    role: str  # 'superior' or 'assistant'
+
+
+@api_router.patch("/users/{user_id}/role")
+async def change_user_role(user_id: str, body: RoleChangeBody):
+    """Change a user's role. Used by Admin Management."""
+    if body.role not in ("superior", "assistant"):
+        raise HTTPException(status_code=400, detail="Invalid role")
+    result = await users_collection.update_one(
+        {"id": str(user_id)},
+        {"$set": {"role": body.role}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    updated = await users_collection.find_one({"id": str(user_id)}, {"_id": 0})
+    return updated
+
+
+class PasswordChangeBody(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@api_router.put("/users/{user_id}/password")
+async def change_user_password(user_id: str, body: PasswordChangeBody):
+    """Change the password for a user. Verifies the current password first."""
+    if len(body.new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
+
+    user = await users_collection.find_one({"id": str(user_id)}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.get("password", "") != body.current_password:
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+
+    await users_collection.update_one(
+        {"id": str(user_id)},
+        {"$set": {"password": body.new_password}},
+    )
+    return {"message": "Password updated successfully"}
+
+
 # ==================== CUSTOMER ENDPOINTS ====================
 
 @api_router.post("/customers", response_model=Customer)

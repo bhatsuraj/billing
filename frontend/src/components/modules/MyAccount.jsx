@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
+import axios from 'axios';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/translations';
-import { User, Mail, Phone, BadgeCheck, Save, Shield } from 'lucide-react';
+import { User, Mail, Phone, BadgeCheck, Save, Shield, Lock, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function MyAccount() {
-  const { language, currentUser, updateCurrentUser } = useApp();
+  const { language, currentUser, updateCurrentUser, login } = useApp();
   const [form, setForm] = useState({
     name:  currentUser?.name  || '',
     email: currentUser?.email || '',
@@ -12,6 +15,13 @@ export default function MyAccount() {
   });
   const [success, setSuccess] = useState('');
   const [error, setError]     = useState('');
+
+  // ─── Password change state ─────────────────────────────────────────────
+  const [pwd, setPwd] = useState({ current: '', next: '', confirm: '' });
+  const [pwdError, setPwdError] = useState('');
+  const [pwdSuccess, setPwdSuccess] = useState('');
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [showPwd, setShowPwd] = useState({ current: false, next: false, confirm: false });
 
   if (!currentUser) return null;
 
@@ -26,6 +36,39 @@ export default function MyAccount() {
     updateCurrentUser(form);
     setSuccess('Profile updated successfully!');
     setTimeout(() => setSuccess(''), 3000);
+  };
+
+  const handleChangePassword = async () => {
+    setPwdError(''); setPwdSuccess('');
+    if (!pwd.current || !pwd.next || !pwd.confirm) {
+      setPwdError('All password fields are required.'); return;
+    }
+    if (pwd.next.length < 6) {
+      setPwdError('New password must be at least 6 characters.'); return;
+    }
+    if (pwd.next !== pwd.confirm) {
+      setPwdError('New password and confirmation do not match.'); return;
+    }
+    if (pwd.next === pwd.current) {
+      setPwdError('New password must be different from the current password.'); return;
+    }
+
+    setPwdBusy(true);
+    try {
+      await axios.put(`${API}/users/${currentUser.id}/password`, {
+        current_password: pwd.current,
+        new_password: pwd.next,
+      });
+      // Keep the session in sync so a future login uses the new password.
+      login({ ...currentUser, password: pwd.next });
+      setPwd({ current: '', next: '', confirm: '' });
+      setPwdSuccess('Password updated successfully.');
+      setTimeout(() => setPwdSuccess(''), 4000);
+    } catch (e) {
+      setPwdError(e.response?.data?.detail || 'Failed to update password.');
+    } finally {
+      setPwdBusy(false);
+    }
   };
 
   return (
@@ -134,6 +177,53 @@ export default function MyAccount() {
         <button data-testid="account-save-button" onClick={handleSave}
           className="flex items-center gap-2 px-5 py-2.5 bg-green-700 text-white rounded-xl text-sm font-semibold hover:bg-green-800 transition-colors">
           <Save size={16} /> Save Changes
+        </button>
+      </div>
+
+      {/* Change Password */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+          <KeyRound size={16} className="text-green-700" /> Change Password
+        </h3>
+
+        {[
+          { key: 'current', label: 'Current Password', placeholder: 'Enter current password' },
+          { key: 'next', label: 'New Password', placeholder: 'At least 6 characters' },
+          { key: 'confirm', label: 'Confirm New Password', placeholder: 'Re-enter new password' },
+        ].map(({ key, label, placeholder }) => (
+          <div key={key}>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">{label}</label>
+            <div className="relative">
+              <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                data-testid={`password-${key}-input`}
+                type={showPwd[key] ? 'text' : 'password'}
+                value={pwd[key]}
+                placeholder={placeholder}
+                onChange={e => setPwd({ ...pwd, [key]: e.target.value })}
+                className="w-full pl-9 pr-10 py-2.5 border border-slate-300 rounded-xl text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd({ ...showPwd, [key]: !showPwd[key] })}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Toggle password visibility">
+                {showPwd[key] ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </div>
+        ))}
+
+        {pwdError && <p data-testid="password-error" className="text-red-600 text-sm bg-red-50 px-3 py-2 rounded-lg">{pwdError}</p>}
+        {pwdSuccess && <p data-testid="password-success" className="text-green-700 text-sm bg-green-50 px-3 py-2 rounded-lg">{pwdSuccess}</p>}
+
+        <button
+          data-testid="password-change-button"
+          onClick={handleChangePassword}
+          disabled={pwdBusy}
+          className="flex items-center gap-2 px-5 py-2.5 bg-green-700 text-white rounded-xl text-sm font-semibold hover:bg-green-800 transition-colors disabled:opacity-60">
+          {pwdBusy ? <Loader2 size={16} className="animate-spin" /> : <KeyRound size={16} />}
+          {pwdBusy ? 'Updating…' : 'Update Password'}
         </button>
       </div>
     </div>

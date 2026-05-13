@@ -250,6 +250,7 @@ export default function BillGenerate() {
     approvedBy: editingBill?.approvedBy, approvedAt: editingBill?.approvedAt,
     rejectedBy: editingBill?.rejectedBy, rejectedAt: editingBill?.rejectedAt, rejectReason: editingBill?.rejectReason,
     createdBy:     editingBill?.createdBy     || currentUser?.name       || '',
+    createdById:   editingBill?.createdById   || currentUser?.id         || '',
     createdByRole: editingBill?.createdByRole || currentUser?.role       || '',
     employeeId:    editingBill?.employeeId    || currentUser?.employeeId || '',
     employeeName:  editingBill?.employeeName  || currentUser?.name       || '',

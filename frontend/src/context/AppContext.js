@@ -390,8 +390,13 @@ export const AppProvider = ({ children }) => {
       ? { ...b, status: 'approved', approvedBy: currentUser?.name, approvedById: currentUser?.id, approvedAt: new Date().toISOString() }
       : b
     ));
-    if (target?.createdById) {
-      addNotificationFor([target.createdById], {
+    // Notify the bill sender — prefer createdById, fall back to the user who
+    // raised the verification request, then to legacy `createdBy` lookup by name.
+    const senderId = target?.createdById
+      || target?.verificationRequestedById
+      || usersRef.current.find(u => u.name === target?.createdBy)?.id;
+    if (senderId) {
+      addNotificationFor([senderId], {
         type: 'bill_approved',
         title: `Bill ${billNumber} approved`,
         message: `${currentUser?.name || 'Assistant'} approved invoice ${billNumber}.`,
@@ -408,8 +413,11 @@ export const AppProvider = ({ children }) => {
       ? { ...b, status: 'rejected', rejectedBy: currentUser?.name, rejectedById: currentUser?.id, rejectedAt: new Date().toISOString(), rejectReason: reason }
       : b
     ));
-    if (target?.createdById) {
-      addNotificationFor([target.createdById], {
+    const senderId = target?.createdById
+      || target?.verificationRequestedById
+      || usersRef.current.find(u => u.name === target?.createdBy)?.id;
+    if (senderId) {
+      addNotificationFor([senderId], {
         type: 'bill_rejected',
         title: `Bill ${billNumber} rejected`,
         message: `${currentUser?.name || 'Assistant'} rejected invoice ${billNumber}.${reason ? ' Reason: ' + reason : ''}`,

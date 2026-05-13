@@ -115,13 +115,18 @@ export default function AdminManagement() {
     }
 
     const user = users.find(u => u.id === userId);
+    if (!user) return;
     const newRole = user.role === 'superior' ? 'assistant' : 'superior';
 
+    if (!window.confirm(`Change ${user.name}'s role to ${newRole === 'superior' ? 'Superior Admin' : 'Assistant Admin'}?`)) {
+      return;
+    }
+
     try {
-      await axios.put(`${API}/users/${userId}`, { role: newRole });
+      await axios.patch(`${API}/users/${userId}/role`, { role: newRole });
       await loadUsers();
     } catch (e) {
-      alert('Failed to update role');
+      alert(e.response?.data?.detail || 'Failed to update role');
     }
   };
 
@@ -188,13 +193,15 @@ export default function AdminManagement() {
                 </td>
                 <td className="px-4 py-3 text-center">
                   <button 
+                    data-testid={`role-toggle-${u.employeeId}`}
                     onClick={() => toggleRole(u.id)}
                     disabled={String(u.id) === String(currentUser?.id)}
+                    title={String(u.id) === String(currentUser?.id) ? 'Cannot change your own role' : `Click to switch to ${u.role === 'superior' ? 'Assistant' : 'Superior'}`}
                     className={`inline-flex items-center gap-1 px-3 py-1 text-xs rounded-full font-semibold ${
                       u.role === 'superior'
                         ? 'bg-purple-100 text-purple-700'
                         : 'bg-blue-100 text-blue-700'
-                    } ${String(u.id) === String(currentUser?.id) ? 'opacity-50 cursor-not-allowed' : 'hover:opacity-80 cursor-pointer'}`}>
+                    } ${String(u.id) === String(currentUser?.id) ? 'opacity-50 cursor-not-allowed' : 'hover:opacity-80 cursor-pointer hover:ring-2 hover:ring-offset-1 hover:ring-current'}`}>
                     {u.role === 'superior' ? <Shield size={12} /> : <UserCheck size={12} />}
                     {u.role === 'superior' ? 'Superior' : 'Assistant'}
                   </button>

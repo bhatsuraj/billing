@@ -246,9 +246,13 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
     return `${backend}${data.url}`;
   };
 
-  // Share via WhatsApp — uploads the bill PDF, then opens WhatsApp with a link.
+  // Share via WhatsApp — uploads the bill PDF, then redirects the share tab
+  // to wa.me. We open the tab synchronously on click so popup blockers don't
+  // kill it after the async upload.
   const handleWhatsAppShare = async () => {
     setShowShareMenu(false);
+    // Open synchronously on the user gesture, then redirect when ready.
+    const shareWindow = window.open('about:blank', '_blank', 'noopener,noreferrer');
     setGeneratingPDF(true);
     try {
       const pdfUrl = await uploadPdfAndGetUrl();
@@ -269,16 +273,24 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`
         : `https://wa.me/?text=${encodeURIComponent(message)}`;
 
-      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      if (shareWindow && !shareWindow.closed) {
+        shareWindow.location.href = whatsappUrl;
+      } else {
+        // Popup blocked — fall back to same-tab navigation
+        window.location.href = whatsappUrl;
+      }
     } catch (err) {
       console.error('WhatsApp share error:', err);
+      if (shareWindow && !shareWindow.closed) shareWindow.close();
       alert('Could not prepare bill for sharing. Please try again.');
     } finally {
       setGeneratingPDF(false);
     }
   };
 
-  // Share via Email — uploads the bill PDF, then opens the user's mail client.
+  // Share via Email — uploads the bill PDF, then triggers the user's mail
+  // client via a synthetic <a href="mailto:"> click so we stay on the invoice
+  // preview page.
   const handleEmailShare = async () => {
     setShowShareMenu(false);
     setGeneratingPDF(true);
@@ -300,7 +312,15 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         `Best regards,\n${companyName}`;
 
       const mailto = `mailto:${customerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-      window.location.href = mailto;
+      // Use a hidden anchor so the mail client opens in a new window/handler
+      // without navigating away from the invoice preview.
+      const a = document.createElement('a');
+      a.href = mailto;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     } catch (err) {
       console.error('Email share error:', err);
       alert('Could not prepare bill for sharing. Please try again.');
