@@ -456,6 +456,26 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  // ── Send tracking (WhatsApp / Email) ──────────────────────────────────
+  // Records that a bill was dispatched to the customer via the given channel.
+  // The Bill Summary uses this to switch the "Send" button label to "Resend".
+  const markBillSent = (billNumber, channel) => {
+    if (!['whatsapp', 'email'].includes(channel)) return;
+    const list = billsRef.current;
+    saveBills(list.map(b => {
+      if (b.billNumber !== billNumber) return b;
+      const sentChannels = Array.from(new Set([...(b.sentChannels || []), channel]));
+      return {
+        ...b,
+        sentChannels,
+        lastSentChannel: channel,
+        lastSentAt: new Date().toISOString(),
+        lastSentBy: currentUser?.name || '',
+        lastSentById: currentUser?.id || null,
+      };
+    }));
+  };
+
   const requestVerification = (billNumber, assistantUserIds, reason = '') => {
     const list = billsRef.current;
     const target = list.find(b => b.billNumber === billNumber);
@@ -535,7 +555,7 @@ export const AppProvider = ({ children }) => {
       getVerificationRequestsFor, getVerificationRequestsSentBy, getPendingVerificationsCount,
       isSuperior, isAssistant, isFirstUser, getAssistants,
       getPendingBillsCount,
-      approveBill, rejectBill, cancelBill,
+      approveBill, rejectBill, cancelBill, markBillSent,
       // notifications
       getNotifications, getUnreadCount, addNotificationFor, markAllRead, clearNotifications,
       // verification

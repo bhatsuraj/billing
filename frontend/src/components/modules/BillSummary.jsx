@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/translations';
-import { Eye, FileText, Search, Filter, Download, FileSpreadsheet, FileDown, Ban } from 'lucide-react';
+import { Eye, FileText, Search, Filter, Download, FileSpreadsheet, FileDown, Ban, Send as SendIcon, MessageCircle, Mail } from 'lucide-react';
 import InvoicePreview from './InvoicePreview';
 import { useConfirm } from '../ui/confirm-dialog';
 
@@ -20,7 +20,7 @@ const getMonthKey = (dateStr) => {
 };
 
 export default function BillSummary() {
-  const { language, getBills, tick, cancelBill } = useApp();
+  const { language, getBills, tick, cancelBill, markBillSent, getCompanyProfile } = useApp();
   const { notify, confirm } = useConfirm();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -30,7 +30,9 @@ export default function BillSummary() {
   const [statusFilter, setStatusFilter] = useState('');
   const [previewBill, setPreviewBill] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [sendOpenId, setSendOpenId] = useState(null);
   const exportBtnRef = useRef(null);
+  const sendMenuRef = useRef(null);
 
   // Re-render on context tick (cross-tab updates)
   // eslint-disable-next-line no-unused-vars
@@ -47,6 +49,74 @@ export default function BillSummary() {
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [exportOpen]);
+
+  // Close per-row send menu on outside click
+  useEffect(() => {
+    if (!sendOpenId) return;
+    const onDocClick = (e) => {
+      if (sendMenuRef.current && !sendMenuRef.current.contains(e.target)) setSendOpenId(null);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [sendOpenId]);
+
+  // Normalise a phone number to digits suitable for wa.me. Defaults to India (+91).
+  const toWhatsappDigits = (raw) => {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.length === 10) return `91${digits}`;
+    return digits;
+  };
+
+  const buildMessage = (bill) => {
+    const company = getCompanyProfile();
+    const total = (bill.grandTotal || bill.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+    const greeting = bill.customerName ? `Hello ${bill.customerName},` : 'Hello,';
+    return (
+      `${greeting}\n\n` +
+      `Please find your invoice details below:\n` +
+      `• Invoice No: ${bill.billNumber}\n` +
+      `• Date: ${bill.date || ''}\n` +
+      `• Amount: ₹${total}\n\n` +
+      `Thank you for your business.\n\n` +
+      `Regards,\n${company.name || 'Eco Pest Solutions'}`
+    );
+  };
+
+  const sendViaWhatsApp = async (bill) => {
+    const phone = toWhatsappDigits(bill.customerPhone);
+    if (!phone) {
+      await notify({
+        title: 'No customer phone',
+        message: 'This bill has no customer phone number. Edit the bill to add one and try again.',
+        variant: 'warning',
+      });
+      setSendOpenId(null);
+      return;
+    }
+    const url = `https://wa.me/${phone}?text=${encodeURIComponent(buildMessage(bill))}`;
+    const win = window.open(url, '_blank', 'noopener');
+    setSendOpenId(null);
+    if (win) markBillSent(bill.billNumber, 'whatsapp');
+  };
+
+  const sendViaEmail = async (bill) => {
+    const email = (bill.customerEmail || '').trim();
+    if (!email) {
+      await notify({
+        title: 'No customer email',
+        message: 'This bill has no customer email address. Edit the bill to add one and try again.',
+        variant: 'warning',
+      });
+      setSendOpenId(null);
+      return;
+    }
+    const subject = `Invoice ${bill.billNumber} from ${(getCompanyProfile().name || 'Eco Pest Solutions')}`;
+    const url = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(buildMessage(bill))}`;
+    window.location.href = url;
+    setSendOpenId(null);
+    markBillSent(bill.billNumber, 'email');
+  };
 
   const filtered = bills.filter(b => {
     const matchSearch    = (b.billNumber || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -297,6 +367,58 @@ export default function BillSummary() {
                             <Eye size={12} />
                             {t(language, 'viewBill')}
                           </button>
+
+                          {/* Send / Resend dropdown */}
+                          {!isCancelled && (
+                            <div className="relative" ref={sendOpenId === bill.id ? sendMenuRef : null}>
+                              <button
+                                data-testid={`send-bill-${bill.id}`}
+                                onClick={() => setSendOpenId(sendOpenId === bill.id ? null : bill.id)}
+                                title={(bill.sentChannels?.length) ? 'Resend invoice' : 'Send invoice to customer'}
+                                className={`flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                                  bill.sentChannels?.length
+                                    ? 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
+                                    : 'text-blue-700 bg-blue-50 hover:bg-blue-100'
+                                }`}>
+                                <SendIcon size={12} />
+                                {bill.sentChannels?.length ? t(language, 'resend') : t(language, 'send')}
+                              </button>
+                              {sendOpenId === bill.id && (
+                                <div
+                                  data-testid={`send-menu-${bill.id}`}
+                                  className="absolute right-0 mt-1 w-44 bg-white rounded-xl border border-slate-200 shadow-lg z-30 overflow-hidden">
+                                  <div className="px-3 py-2 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                                    {t(language, 'sendVia')}
+                                  </div>
+                                  <button
+                                    data-testid={`send-whatsapp-${bill.id}`}
+                                    onClick={() => sendViaWhatsApp(bill)}
+                                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-green-50 transition-colors">
+                                    <MessageCircle size={14} className="text-green-600" />
+                                    <div className="flex-1">
+                                      <p className="font-semibold">{t(language, 'sendViaWhatsApp')}</p>
+                                      {bill.sentChannels?.includes('whatsapp') && (
+                                        <p className="text-[10px] text-slate-400">Already sent — will resend</p>
+                                      )}
+                                    </div>
+                                  </button>
+                                  <button
+                                    data-testid={`send-email-${bill.id}`}
+                                    onClick={() => sendViaEmail(bill)}
+                                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-blue-50 transition-colors border-t border-slate-100">
+                                    <Mail size={14} className="text-blue-600" />
+                                    <div className="flex-1">
+                                      <p className="font-semibold">{t(language, 'sendViaEmailLabel')}</p>
+                                      {bill.sentChannels?.includes('email') && (
+                                        <p className="text-[10px] text-slate-400">Already sent — will resend</p>
+                                      )}
+                                    </div>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           {!isCancelled && (
                             <button data-testid={`cancel-bill-${bill.id}`} onClick={() => handleCancel(bill)}
                               title="Cancel this bill"
