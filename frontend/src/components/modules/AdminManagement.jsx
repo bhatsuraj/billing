@@ -1,15 +1,37 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
 import { useApp } from '../../context/AppContext';
-import { Plus, X, Shield, UserCheck, User, Trash2 } from 'lucide-react';
+import { Plus, X, Shield, UserCheck, User, Trash2, Lock, Mail, Phone as PhoneIcon, Loader2, AlertCircle } from 'lucide-react';
+import PhoneInput, { isValidE164Phone } from '../ui/phone-input';
 
-const emptyForm = { name: '', email: '', phone: '', role: 'assistant' };
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+const emptyForm = { name: '', email: '', phone: '', password: '', role: 'assistant' };
 
 export default function AdminManagement() {
-  const { getUsers, saveUsers, currentUser, isSuperior } = useApp();
+  const { currentUser, isSuperior } = useApp();
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  const loadUsers = async () => {
+    try {
+      const { data } = await axios.get(`${API}/users`);
+      setUsers(data);
+    } catch (e) {
+      console.error('Failed to load users:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   if (!isSuperior()) {
     return (
@@ -23,37 +45,92 @@ export default function AdminManagement() {
     );
   }
 
-  const users = getUsers();
-
-  const handleAdd = () => {
+  const handleAdd = async () => {
     setError('');
-    if (!form.name.trim() || !form.email.trim() || !form.phone.trim()) {
-      setError('All fields are required.'); return;
+    
+    if (!form.name.trim() || !form.email.trim() || !form.phone.trim() || !form.password.trim()) {
+      setError('All fields are required including password.');
+      return;
     }
-    if (!/^\d{10}$/.test(form.phone)) { setError('Enter a valid 10-digit phone.'); return; }
-    if (users.find(u => u.email === form.email)) { setError('Email already registered.'); return; }
-    if (users.find(u => u.phone === form.phone)) { setError('Phone already registered.'); return; }
-    const empId = `ECO${String(users.length + 1).padStart(3, '0')}`;
-    const newUser = { ...form, id: Date.now(), employeeId: empId, createdAt: new Date().toISOString() };
-    saveUsers([...users, newUser]);
-    setSuccess(`Admin ${newUser.name} (${empId}) added!`);
-    setTimeout(() => setSuccess(''), 3000);
-    setShowModal(false);
-    setForm(emptyForm);
+    
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    
+    if (!isValidE164Phone(form.phone)) {
+      setError('Enter a valid phone number with country code (e.g., +919876543210)');
+      return;
+    }
+    
+    if (form.password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { data } = await axios.post(`${API}/auth/simple-register`, {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        password: form.password.trim(),
+      });
+      
+      setSuccess(`Assistant ${form.name} (${data.employeeId}) added successfully! They can now login with email: ${form.email}`);
+      setTimeout(() => setSuccess(''), 5000);
+      setShowModal(false);
+      setForm(emptyForm);
+      await loadUsers();
+    } catch (e) {
+      setError(e.response?.data?.detail || 'Failed to add assistant');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleDelete = (id) => {
-    if (String(id) === String(currentUser?.id)) { alert("You can't delete your own account."); return; }
-    if (window.confirm('Remove this admin?')) saveUsers(users.filter(u => String(u.id) !== String(id)));
+  const handleDelete = async (userId) => {
+    if (String(userId) === String(currentUser?.id)) {
+      alert("You can't delete your own account.");
+      return;
+    }
+    
+    if (!window.confirm('Remove this user? They will no longer be able to login.')) {
+      return;
+    }
+
+    try {
+      await axios.delete(`${API}/users/${userId}`);
+      await loadUsers();
+    } catch (e) {
+      alert('Failed to delete user');
+    }
   };
 
-  const toggleRole = (id) => {
-    if (String(id) === String(currentUser?.id)) { alert("You can't change your own role."); return; }
-    saveUsers(users.map(u => String(u.id) === String(id)
-      ? { ...u, role: u.role === 'superior' ? 'assistant' : 'superior' }
-      : u
-    ));
+  const toggleRole = async (userId) => {
+    if (String(userId) === String(currentUser?.id)) {
+      alert("You can't change your own role.");
+      return;
+    }
+
+    const user = users.find(u => u.id === userId);
+    const newRole = user.role === 'superior' ? 'assistant' : 'superior';
+
+    try {
+      await axios.put(`${API}/users/${userId}`, { role: newRole });
+      await loadUsers();
+    } catch (e) {
+      alert('Failed to update role');
+    }
   };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 size={32} className="animate-spin text-green-700" />
+      </div>
+    );
+  }
 
   return (
     <div className="fade-in space-y-5">
@@ -62,16 +139,18 @@ export default function AdminManagement() {
           <h2 className="text-2xl font-bold text-slate-900" style={{ fontFamily: "'Outfit', sans-serif" }}>
             Admin Management
           </h2>
-          <p className="text-slate-500 text-sm">{users.length} registered admins</p>
+          <p className="text-slate-500 text-sm">{users.length} registered users</p>
         </div>
-        <button data-testid="add-admin-button" onClick={() => { setShowModal(true); setError(''); setForm(emptyForm); }}
+        <button 
+          data-testid="add-admin-button" 
+          onClick={() => { setShowModal(true); setError(''); setForm(emptyForm); }}
           className="flex items-center gap-2 px-4 py-2.5 bg-green-700 text-white rounded-xl text-sm font-semibold hover:bg-green-800 transition-colors">
-          <Plus size={16} /> Add Admin
+          <Plus size={16} /> Add Assistant
         </button>
       </div>
 
       {success && (
-        <div className="p-3 bg-green-50 border border-green-200 rounded-xl text-green-700 text-sm font-medium">
+        <div className="p-4 bg-green-50 border border-green-200 rounded-xl text-green-700 text-sm font-medium">
           {success}
         </div>
       )}
@@ -98,31 +177,37 @@ export default function AdminManagement() {
                     <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
                       <span className="text-green-700 text-xs font-bold">{u.name.charAt(0).toUpperCase()}</span>
                     </div>
-                    <span className="font-semibold text-slate-900 text-sm">{u.name}
-                      {String(u.id) === String(currentUser?.id) && <span className="ml-2 text-xs text-green-600">(You)</span>}
-                    </span>
+                    <span className="text-sm font-medium text-slate-900">{u.name}</span>
                   </div>
                 </td>
                 <td className="px-4 py-3 text-sm text-slate-600">{u.email}</td>
-                <td className="px-4 py-3 text-sm text-slate-600">{u.phone}</td>
-                <td className="px-4 py-3 text-sm font-mono text-green-700">{u.employeeId}</td>
+                <td className="px-4 py-3 text-sm text-slate-600">{u.phone || '-'}</td>
+                <td className="px-4 py-3">
+                  <span className="inline-block px-2 py-1 bg-slate-100 text-slate-700 text-xs font-mono rounded">{u.employeeId}</span>
+                </td>
                 <td className="px-4 py-3 text-center">
-                  <button onClick={() => toggleRole(u.id)}
-                    className={`text-xs px-3 py-1 rounded-full font-semibold transition-all ${
+                  <button 
+                    onClick={() => toggleRole(u.id)}
+                    disabled={String(u.id) === String(currentUser?.id)}
+                    className={`inline-flex items-center gap-1 px-3 py-1 text-xs rounded-full font-semibold ${
                       u.role === 'superior'
-                        ? 'bg-purple-100 text-purple-700 hover:bg-purple-200'
-                        : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
-                    }`}>
+                        ? 'bg-purple-100 text-purple-700'
+                        : 'bg-blue-100 text-blue-700'
+                    } ${String(u.id) === String(currentUser?.id) ? 'opacity-50 cursor-not-allowed' : 'hover:opacity-80 cursor-pointer'}`}>
+                    {u.role === 'superior' ? <Shield size={12} /> : <UserCheck size={12} />}
                     {u.role === 'superior' ? 'Superior' : 'Assistant'}
                   </button>
                 </td>
                 <td className="px-4 py-3 text-center">
-                  {String(u.id) !== String(currentUser?.id) && (
-                    <button onClick={() => handleDelete(u.id)}
-                      className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition-colors">
-                      <Trash2 size={14} />
-                    </button>
-                  )}
+                  <button
+                    onClick={() => handleDelete(u.id)}
+                    disabled={String(u.id) === String(currentUser?.id)}
+                    className={`p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors ${
+                      String(u.id) === String(currentUser?.id) ? 'opacity-30 cursor-not-allowed' : ''
+                    }`}
+                    title="Delete user">
+                    <Trash2 size={16} />
+                  </button>
                 </td>
               </tr>
             ))}
@@ -130,43 +215,93 @@ export default function AdminManagement() {
         </table>
       </div>
 
-      {/* Add Admin Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl fade-in">
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="font-bold text-lg text-slate-900" style={{ fontFamily: "'Outfit', sans-serif" }}>
-                Add New Admin
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-xl font-bold text-slate-900" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                Add New Assistant
               </h3>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600"><X size={20} /></button>
+              <button onClick={() => setShowModal(false)} className="p-1 hover:bg-slate-100 rounded-lg transition-colors">
+                <X size={20} className="text-slate-500" />
+              </button>
             </div>
+
             <div className="space-y-4">
-              {[
-                { label: 'Full Name', field: 'name', type: 'text', placeholder: 'John Doe' },
-                { label: 'Email', field: 'email', type: 'email', placeholder: 'email@company.com' },
-                { label: 'Phone', field: 'phone', type: 'tel', placeholder: '9876543210' },
-              ].map(({ label, field, type, placeholder }) => (
-                <div key={field}>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">{label} *</label>
-                  <input type={type} placeholder={placeholder}
-                    value={form[field]} onChange={e => setForm(p => ({ ...p, [field]: e.target.value }))}
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500" />
-                </div>
-              ))}
+              {/* Name */}
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wider">Role *</label>
-                <select value={form.role} onChange={e => setForm(p => ({ ...p, role: e.target.value }))}
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-green-500">
-                  <option value="assistant">Assistant Admin</option>
-                  <option value="superior">Superior Admin</option>
-                </select>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Full Name</label>
+                <div className="relative">
+                  <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={form.name}
+                    onChange={e => setForm({ ...form, name: e.target.value })}
+                    className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    placeholder="John Doe" />
+                </div>
               </div>
-              {error && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setShowModal(false)}
-                  className="flex-1 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-700 hover:bg-slate-50 font-medium">Cancel</button>
-                <button data-testid="save-admin-button" onClick={handleAdd}
-                  className="flex-1 py-2.5 bg-green-700 text-white rounded-xl text-sm font-semibold hover:bg-green-800">Add Admin</button>
+
+              {/* Email */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Email Address</label>
+                <div className="relative">
+                  <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={e => setForm({ ...form, email: e.target.value })}
+                    className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    placeholder="john@example.com" />
+                </div>
+              </div>
+
+              {/* Phone */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Phone Number</label>
+                <PhoneInput
+                  value={form.phone}
+                  onChange={(value) => setForm({ ...form, phone: value })}
+                  placeholder="9876543210"
+                />
+              </div>
+
+              {/* Password */}
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-2">Password</label>
+                <div className="relative">
+                  <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="password"
+                    value={form.password}
+                    onChange={e => setForm({ ...form, password: e.target.value })}
+                    className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    placeholder="At least 6 characters" />
+                </div>
+                <p className="text-xs text-slate-500 mt-1">This will be their login password</p>
+              </div>
+
+              {error && (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+                  <div className="flex gap-2">
+                    <AlertCircle size={16} className="text-red-500 flex-shrink-0 mt-0.5" />
+                    <p className="text-red-700 text-sm">{error}</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  onClick={() => setShowModal(false)}
+                  className="flex-1 px-4 py-2.5 border border-slate-300 text-slate-700 rounded-xl text-sm font-semibold hover:bg-slate-50 transition-colors">
+                  Cancel
+                </button>
+                <button
+                  onClick={handleAdd}
+                  disabled={busy}
+                  className="flex-1 px-4 py-2.5 bg-green-700 text-white rounded-xl text-sm font-semibold hover:bg-green-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-60">
+                  {busy && <Loader2 size={14} className="animate-spin" />}
+                  Add Assistant
+                </button>
               </div>
             </div>
           </div>

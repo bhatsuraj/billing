@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { t } from '../../i18n/translations';
-import { X, Printer, Download, Pencil } from 'lucide-react';
+import { X, Printer, Download, Pencil, Share2, MessageCircle, Mail } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 const TERMS = [
@@ -78,6 +78,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   const invoiceRef = useRef(null);
   const company    = getCompanyProfile();
   const [generatingPDF, setGeneratingPDF] = useState(false);
+  const [showShareMenu, setShowShareMenu] = useState(false);
   // Logo as base64 — pre-loaded on mount so PDF generation is fully synchronous after user click
   const [logoSrc, setLogoSrc] = useState(company.logoUrl || '');
 
@@ -227,6 +228,39 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
     });
   };
 
+  // Share via WhatsApp
+  const handleWhatsAppShare = () => {
+    const customerPhone = bill?.customer?.phone || '';
+    const billNumber = bill?.billNumber || '';
+    const amount = bill?.totalAmount?.toLocaleString('en-IN') || '0';
+    const companyName = company.name || 'Eco Pest Solutions';
+    
+    const message = `Hi! Your bill from ${companyName}\n\nBill No: ${billNumber}\nTotal Amount: ₹${amount}\n\nThank you for your business!`;
+    
+    // Remove country code and special characters for WhatsApp
+    const cleanPhone = customerPhone.replace(/[^\d]/g, '');
+    const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+    
+    window.open(whatsappUrl, '_blank');
+    setShowShareMenu(false);
+  };
+
+  // Share via Email
+  const handleEmailShare = () => {
+    const customerEmail = bill?.customer?.email || '';
+    const billNumber = bill?.billNumber || '';
+    const amount = bill?.totalAmount?.toLocaleString('en-IN') || '0';
+    const companyName = company.name || 'Eco Pest Solutions';
+    
+    const subject = `Invoice ${billNumber} from ${companyName}`;
+    const body = `Dear Customer,\n\nPlease find your invoice details below:\n\nBill Number: ${billNumber}\nTotal Amount: ₹${amount}\n\nThank you for your business!\n\nBest regards,\n${companyName}`;
+    
+    const mailtoUrl = `mailto:${customerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    
+    window.location.href = mailtoUrl;
+    setShowShareMenu(false);
+  };
+
   // Phone string helper
   const phones = [company.phone1, company.phone2, company.phone3].filter(Boolean).join(' / ');
 
@@ -241,6 +275,33 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
           className="flex items-center gap-2 px-4 py-2 bg-amber-500 text-white rounded-xl text-sm font-semibold hover:bg-amber-600 shadow-lg transition-colors">
           <Pencil size={15} /> Edit
         </button>
+        
+        {/* Share Menu */}
+        <div className="relative">
+          <button 
+            onClick={() => setShowShareMenu(!showShareMenu)}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 shadow-lg transition-colors">
+            <Share2 size={15} /> Share
+          </button>
+          
+          {showShareMenu && (
+            <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
+              <button
+                onClick={handleWhatsAppShare}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-green-50 transition-colors text-left">
+                <MessageCircle size={18} className="text-green-600" />
+                <span className="text-sm font-medium text-slate-700">WhatsApp</span>
+              </button>
+              <button
+                onClick={handleEmailShare}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-blue-50 transition-colors text-left border-t border-slate-100">
+                <Mail size={18} className="text-blue-600" />
+                <span className="text-sm font-medium text-slate-700">Email</span>
+              </button>
+            </div>
+          )}
+        </div>
+        
         <button data-testid="print-invoice-button" onClick={handlePrint}
           className="flex items-center gap-2 px-4 py-2 bg-white text-slate-700 border border-slate-300 rounded-xl text-sm font-semibold hover:bg-slate-50 shadow-lg transition-colors">
           <Printer size={15} /> {t(language, 'print')}

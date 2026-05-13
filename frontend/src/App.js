@@ -37,23 +37,21 @@ function AppRoutes() {
         {/* Firebase Test Page */}
         <Route path="/firebase-test" element={<FirebaseTestPage />} />
         
-        {/* Magic Link Login (Email - No Firebase) */}
+        {/* Main Auth Routes (Email/Phone/Password) */}
+        <Route path="/login" element={currentUser ? <Navigate to="/dashboard" replace /> : <SimpleLoginPage />} />
+        <Route path="/register" element={currentUser ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
+        
+        {/* Alternative Login Methods */}
         <Route path="/magic-login" element={currentUser ? <Navigate to="/dashboard" replace /> : <MagicLinkLoginPage />} />
         <Route path="/magic-login/verify" element={<MagicLoginVerifyPage />} />
-        
-        {/* Simple Auth (Temporary - No Firebase) */}
         <Route path="/login-simple" element={currentUser ? <Navigate to="/dashboard" replace /> : <SimpleLoginPage />} />
-        <Route path="/register-simple" element={currentUser ? <Navigate to="/dashboard" replace /> : <SimpleRegisterPage />} />
-        
-        {/* Firebase Auth (Original) */}
-        <Route path="/login" element={currentUser ? <Navigate to="/dashboard" replace /> : <LoginPage />} />
-        <Route path="/register" element={currentUser ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
+        <Route path="/register-simple" element={currentUser ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
         
         {/* Dashboard */}
         <Route path="/dashboard/*" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         
-        {/* Default - use magic link login */}
-        <Route path="*" element={<Navigate to={currentUser ? "/dashboard" : "/magic-login"} replace />} />
+        {/* Default - use main login */}
+        <Route path="*" element={<Navigate to={currentUser ? "/dashboard" : "/login"} replace />} />
       </Routes>
     </BrowserRouter>
   );
