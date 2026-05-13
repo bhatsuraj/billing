@@ -38,10 +38,39 @@ export default function SimpleLoginPage() {
     return () => { active = false; };
   }, []);
 
+  // Detect whether the typed identifier looks like an email or a phone number.
+  // Anything containing '@' or any non-digit letter is treated as an email;
+  // pure digits (with an optional leading '+') are treated as phone.
+  const looksLikePhone = (v) => /^[+\d\s-]*$/.test(v) && /\d/.test(v);
+
   const onIdentifierChange = (e) => {
-    const v = e.target.value;
-    // If it looks like an email (contains @ or letters), keep it lowercase.
-    setEmail(v.includes('@') ? v.toLowerCase() : v);
+    let v = e.target.value;
+    if (v.includes('@')) {
+      setEmail(v.toLowerCase());
+      return;
+    }
+    // If user is clearly typing a phone, keep only digits & a single leading '+'.
+    if (looksLikePhone(v) || v === '' || v === '+') {
+      const hasPlus = v.trim().startsWith('+');
+      const digits = v.replace(/\D/g, '');
+      setEmail(hasPlus ? `+${digits}` : digits);
+      return;
+    }
+    // Anything else (e.g. partial email being typed) — keep as lowercase text.
+    setEmail(v.toLowerCase());
+  };
+
+  // Normalise a phone identifier to E.164 with the default India country code (+91).
+  //   "9876543210"      → "+919876543210"
+  //   "+919876543210"   → "+919876543210"
+  //   "919876543210"    → "+919876543210"
+  const normalisePhone = (raw) => {
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return raw;
+    if (raw.trim().startsWith('+')) return `+${digits}`;
+    if (digits.length === 10) return `+91${digits}`;
+    if (digits.length > 10 && digits.startsWith('91')) return `+${digits}`;
+    return `+91${digits}`;
   };
 
   const handleLogin = async () => {
@@ -53,10 +82,17 @@ export default function SimpleLoginPage() {
       return;
     }
 
+    let payloadIdentifier;
+    if (identifier.includes('@')) {
+      payloadIdentifier = identifier.toLowerCase();
+    } else {
+      payloadIdentifier = normalisePhone(identifier);
+    }
+
     setBusy(true);
     try {
       const { data } = await axios.post(`${API}/auth/simple-login`, {
-        email: identifier.includes('@') ? identifier.toLowerCase() : identifier,
+        email: payloadIdentifier,
         password: password,
       });
 
@@ -72,6 +108,11 @@ export default function SimpleLoginPage() {
       setBusy(false);
     }
   };
+
+  // Show the "+91" prefix badge only when the user is typing a phone number
+  // (and hasn't already supplied their own + prefix).
+  const showPhonePrefix =
+    email !== '' && looksLikePhone(email) && !email.trim().startsWith('+');
 
   return (
     <div className="min-h-screen flex" style={{ fontFamily: "'DM Sans', sans-serif" }}>
@@ -138,17 +179,28 @@ export default function SimpleLoginPage() {
                 <label className="block text-sm font-semibold text-slate-700 mb-2">Email or Phone</label>
                 <div className="relative">
                   <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  {showPhonePrefix && (
+                    <span
+                      data-testid="login-phone-prefix"
+                      className="absolute left-9 top-1/2 -translate-y-1/2 text-slate-600 text-sm font-medium pointer-events-none select-none"
+                    >
+                      +91
+                    </span>
+                  )}
                   <input
                     type="text"
                     autoComplete="username"
-                    className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
-                    placeholder="you@example.com or +919876543210"
+                    className={`w-full ${showPhonePrefix ? 'pl-[4.25rem]' : 'pl-10'} pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all`}
+                    placeholder="you@example.com or 9876543210"
                     value={email}
                     onChange={onIdentifierChange}
                     onKeyDown={e => e.key === 'Enter' && handleLogin()}
                     data-testid="login-identifier-input"
                   />
                 </div>
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Phone numbers default to India (+91). Add your own + prefix to use another country code.
+                </p>
               </div>
 
               {/* Password Field */}
