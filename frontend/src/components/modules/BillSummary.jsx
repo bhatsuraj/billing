@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/translations';
 import { Eye, FileText, Search, Filter, Download, FileSpreadsheet, FileDown } from 'lucide-react';
 import InvoicePreview from './InvoicePreview';
+import { useConfirm } from '../ui/confirm-dialog';
 
 // Format YYYY-MM-DD → "April - 2026"
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
@@ -20,6 +21,7 @@ const getMonthKey = (dateStr) => {
 
 export default function BillSummary() {
   const { language, getBills, tick } = useApp();
+  const { notify } = useConfirm();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
@@ -80,9 +82,12 @@ export default function BillSummary() {
     'Bill Status':  (b.status || 'pending').toUpperCase(),
   }));
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
     const rows = buildExportRows();
-    if (rows.length === 0) { alert('No bills to export with current filters.'); return; }
+    if (rows.length === 0) {
+      await notify({ title: 'No bills to export', message: 'There are no bills matching the current filters.', variant: 'info' });
+      return;
+    }
     const headers = Object.keys(rows[0]);
     const escape = (v) => {
       const s = String(v ?? '');
@@ -100,7 +105,10 @@ export default function BillSummary() {
 
   const exportXlsx = async () => {
     const rows = buildExportRows();
-    if (rows.length === 0) { alert('No bills to export with current filters.'); return; }
+    if (rows.length === 0) {
+      await notify({ title: 'No bills to export', message: 'There are no bills matching the current filters.', variant: 'info' });
+      return;
+    }
     const XLSX = await import('xlsx');
     const ws = XLSX.utils.json_to_sheet(rows);
     // Column widths for nicer Excel rendering

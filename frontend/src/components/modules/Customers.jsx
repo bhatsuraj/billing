@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/translations';
 import { Plus, Pencil, Trash2, X, Search, User, Phone, MapPin, Mail, FileText, Calendar } from 'lucide-react';
+import { useConfirm } from '../ui/confirm-dialog';
 
 const emptyForm = {
   name: '', email: '', phone: '', address: '',
@@ -35,6 +36,7 @@ const Field = ({ icon: Icon, label, name, type = 'text', required = false, place
 
 export default function Customers() {
   const { language, getCustomers, saveCustomers } = useApp();
+  const { confirm } = useConfirm();
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -83,8 +85,16 @@ export default function Customers() {
     setShowModal(false);
   };
 
-  const handleDelete = (id) => {
-    if (window.confirm('Delete this customer?')) {
+  const handleDelete = async (id) => {
+    const target = getCustomers().find(c => c.id === id);
+    const ok = await confirm({
+      title: `Delete ${target?.name || 'this customer'}?`,
+      message: 'They will be permanently removed from your customer list. This cannot be undone.',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (ok) {
       saveCustomers(getCustomers().filter(c => c.id !== id));
     }
   };

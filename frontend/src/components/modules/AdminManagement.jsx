@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useApp } from '../../context/AppContext';
 import { Plus, X, Shield, UserCheck, User, Trash2, Lock, Mail, Phone as PhoneIcon, Loader2, AlertCircle, Eye, EyeOff, Download, FileDown } from 'lucide-react';
 import PhoneInput, { isValidE164Phone } from '../ui/phone-input';
+import { useConfirm } from '../ui/confirm-dialog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -56,6 +57,7 @@ const generateCredentialsPdf = async (users, fileName) => {
 
 export default function AdminManagement() {
   const { currentUser, isSuperior } = useApp();
+  const { confirm, notify } = useConfirm();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -157,58 +159,68 @@ export default function AdminManagement() {
         `Credentials_${lastCreated.employeeId}_${lastCreated.name.replace(/\s+/g, '_')}.pdf`,
       );
     } catch (e) {
-      alert('Could not generate credentials PDF. Please try again.');
+      await notify({ title: 'Download failed', message: 'Could not generate credentials PDF. Please try again.', variant: 'warning' });
     }
   };
 
   const handleDownloadAllCredentials = async () => {
     if (!users.length) return;
-    // Use the live users list as-is — for legacy users without a plaintext
-    // password the PDF will show "—" in that field.
     try {
       await generateCredentialsPdf(users, `EcoPest_All_Credentials_${Date.now()}.pdf`);
     } catch (e) {
-      alert('Could not generate credentials PDF. Please try again.');
+      await notify({ title: 'Download failed', message: 'Could not generate credentials PDF. Please try again.', variant: 'warning' });
     }
   };
 
   const handleDelete = async (userId) => {
     if (String(userId) === String(currentUser?.id)) {
-      alert("You can't delete your own account.");
+      await notify({ title: 'Action blocked', message: "You can't delete your own account.", variant: 'warning' });
       return;
     }
-    
-    if (!window.confirm('Remove this user? They will no longer be able to login.')) {
-      return;
-    }
+
+    const user = users.find(u => u.id === userId);
+    const ok = await confirm({
+      title: `Remove ${user?.name || 'this user'}?`,
+      message: 'They will no longer be able to log in. This cannot be undone.',
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
 
     try {
       await axios.delete(`${API}/users/${userId}`);
       await loadUsers();
     } catch (e) {
-      alert('Failed to delete user');
+      await notify({ title: 'Delete failed', message: 'Could not delete the user. Please try again.', variant: 'danger' });
     }
   };
 
   const toggleRole = async (userId) => {
     if (String(userId) === String(currentUser?.id)) {
-      alert("You can't change your own role.");
+      await notify({ title: 'Action blocked', message: "You can't change your own role.", variant: 'warning' });
       return;
     }
 
     const user = users.find(u => u.id === userId);
     if (!user) return;
     const newRole = user.role === 'superior' ? 'assistant' : 'superior';
+    const newRoleLabel = newRole === 'superior' ? 'Superior Admin' : 'Assistant Admin';
 
-    if (!window.confirm(`Change ${user.name}'s role to ${newRole === 'superior' ? 'Superior Admin' : 'Assistant Admin'}?`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: `Change role to ${newRoleLabel}?`,
+      message: `${user.name} will become a ${newRoleLabel}. You can change this again later.`,
+      confirmText: 'Change role',
+      cancelText: 'Cancel',
+      variant: 'info',
+    });
+    if (!ok) return;
 
     try {
       await axios.patch(`${API}/users/${userId}/role`, { role: newRole });
       await loadUsers();
     } catch (e) {
-      alert(e.response?.data?.detail || 'Failed to update role');
+      await notify({ title: 'Role update failed', message: e.response?.data?.detail || 'Could not update the role. Please try again.', variant: 'danger' });
     }
   };
 

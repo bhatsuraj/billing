@@ -10,6 +10,7 @@ import MagicLoginVerifyPage from './pages/MagicLoginVerifyPage';
 import FirebaseTestPage from './pages/FirebaseTestPage';
 import DashboardPage from './pages/DashboardPage';
 import { Toaster } from './components/ui/sonner';
+import { ConfirmDialogProvider } from './components/ui/confirm-dialog';
 import './App.css';
 
 const ProtectedRoute = ({ children }) => {
@@ -61,8 +62,10 @@ function AppRoutes() {
 function App() {
   return (
     <AppProvider>
-      <AppRoutes />
-      <Toaster position="top-right" richColors closeButton />
+      <ConfirmDialogProvider>
+        <AppRoutes />
+        <Toaster position="top-right" richColors closeButton />
+      </ConfirmDialogProvider>
     </AppProvider>
   );
 }

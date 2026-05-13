@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { t } from '../../i18n/translations';
 import { X, Printer, Download, Pencil, Share2, MessageCircle, Mail } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useConfirm } from '../ui/confirm-dialog';
 
 const TERMS = [
   '1. Payment is to be made within ten days on receipt of the bill date.',
@@ -74,6 +75,7 @@ const fmtAmt = (v) => {
 
 export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   const { getCompanyProfile } = useApp();
+  const { notify } = useConfirm();
   const navigate = useNavigate();
   const invoiceRef = useRef(null);
   const company    = getCompanyProfile();
@@ -226,7 +228,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       console.error('PDF generation error:', err);
-      alert('PDF generation failed. Please try again.');
+      await notify({ title: 'PDF failed', message: 'PDF generation failed. Please try again.', variant: 'danger' });
     } finally {
       setGeneratingPDF(false);
     }
@@ -300,10 +302,10 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         ? `https://wa.me/${customerPhone}?text=${encodeURIComponent(message)}`
         : `https://wa.me/?text=${encodeURIComponent(message)}`;
       window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-      alert('PDF downloaded. Please attach it to your WhatsApp chat.');
+      await notify({ title: 'PDF downloaded', message: 'Please attach it to your WhatsApp chat.', variant: 'success' });
     } catch (err) {
       console.error('WhatsApp share error:', err);
-      alert('Could not prepare bill for sharing. Please try again.');
+      await notify({ title: 'Share failed', message: 'Could not prepare bill for sharing. Please try again.', variant: 'danger' });
     } finally {
       setGeneratingPDF(false);
     }
@@ -353,10 +355,10 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      alert('PDF downloaded. Please attach it to your email.');
+      await notify({ title: 'PDF downloaded', message: 'Please attach it to your email.', variant: 'success' });
     } catch (err) {
       console.error('Email share error:', err);
-      alert('Could not prepare bill for sharing. Please try again.');
+      await notify({ title: 'Share failed', message: 'Could not prepare bill for sharing. Please try again.', variant: 'danger' });
     } finally {
       setGeneratingPDF(false);
     }
