@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
+import { toast } from 'sonner';
 
 // ---------------------------------------------------------------------------
 // API client — single base URL pulled from .env. All persistence flows through
@@ -62,13 +63,17 @@ const DEFAULT_SERVICES = [
 
 const AppContext = createContext(null);
 
-const pushBrowserNotif = (title, body) => {
-  try {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission === 'granted') {
-      new Notification(title, { body, tag: title, icon: '/favicon.ico' });
-    }
-  } catch { /* swallow */ }
+// In-app toast helper — replaces browser-level Notification API so users get a
+// consistent visual cue inside the dashboard rather than an OS-level popup.
+const showInAppNotif = (notif) => {
+  const title = notif?.title || 'Notification';
+  const message = notif?.message || '';
+  const type = notif?.type || 'info';
+  const opts = message ? { description: message } : undefined;
+  if (type === 'bill_approved') return toast.success(title, opts);
+  if (type === 'bill_rejected') return toast.error(title, opts);
+  if (type === 'verification_request') return toast.warning(title, opts);
+  return toast.info(title, opts);
 };
 
 // Deep equality good enough for our diffing — JSON-stringify is fine since
@@ -297,7 +302,7 @@ export const AppProvider = ({ children }) => {
     Promise.all(apiCalls);
 
     if (currentUser && ids.includes(String(currentUser.id))) {
-      pushBrowserNotif(notif.title || 'Notification', notif.message || '');
+      showInAppNotif(notif);
     }
   };
 
@@ -324,11 +329,6 @@ export const AppProvider = ({ children }) => {
   const login  = (user) => {
     setCurrentUser(user);
     localStorage.setItem('eco_current_user', JSON.stringify(user));
-    try {
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-        Notification.requestPermission().catch(() => {});
-      }
-    } catch { /* ignore */ }
   };
   const logout = () => { setCurrentUser(null); localStorage.removeItem('eco_current_user'); };
 

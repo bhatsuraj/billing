@@ -233,87 +233,119 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   };
 
   // Upload the freshly-generated PDF to the backend and return a public URL
-  // that can be sent over WhatsApp/Email.
-  const uploadPdfAndGetUrl = async () => {
+  // that can be sent over WhatsApp/Email. (Removed: no more server-side storage.)
+  // Helper that builds a File from a freshly-generated PDF blob.
+  const buildPdfFile = async () => {
     const blob = await buildPdfBlob();
     const filename = buildPdfFilename();
-    const fd = new FormData();
-    fd.append('file', blob, filename);
-    const backend = process.env.REACT_APP_BACKEND_URL;
-    const res = await fetch(`${backend}/api/share/upload-pdf`, { method: 'POST', body: fd });
-    if (!res.ok) throw new Error(`Upload failed (${res.status})`);
-    const data = await res.json();
-    return `${backend}${data.url}`;
+    return new File([blob], filename, { type: 'application/pdf' });
   };
 
-  // Share via WhatsApp — uploads the bill PDF, then redirects the share tab
-  // to wa.me. We open the tab synchronously on click so popup blockers don't
-  // kill it after the async upload.
+  // Trigger a local download of the PDF (used as a fallback when Web Share
+  // with files isn't available — typically on desktop browsers).
+  const downloadPdfLocally = (file) => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // Share via WhatsApp — uses the Web Share API with the PDF attached when
+  // supported (mobile / modern browsers). Falls back to downloading the PDF
+  // locally and opening wa.me with a text-only message that prompts the user
+  // to attach the downloaded file.
   const handleWhatsAppShare = async () => {
     setShowShareMenu(false);
-    // Open synchronously on the user gesture, then redirect when ready.
-    const shareWindow = window.open('about:blank', '_blank', 'noopener,noreferrer');
+    // Open wa.me synchronously so popup blockers stay happy.
+    const customerPhone = (bill?.customer?.phone || '').replace(/[^\d]/g, '');
+    const billNumber = bill?.billNumber || '';
+    const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
+    const companyName = company.name || 'Eco Pest Solutions';
+    const message =
+      `Hi! Your invoice from ${companyName}\n\n` +
+      `Bill No: ${billNumber}\n` +
+      `Total Amount: ₹${amount}\n\n` +
+      `Thank you for your business!`;
+
     setGeneratingPDF(true);
     try {
-      const pdfUrl = await uploadPdfAndGetUrl();
-      const customerPhone = bill?.customer?.phone || '';
-      const billNumber = bill?.billNumber || '';
-      const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
-      const companyName = company.name || 'Eco Pest Solutions';
+      const file = await buildPdfFile();
 
-      const message =
-        `Hi! Your invoice from ${companyName}\n\n` +
-        `Bill No: ${billNumber}\n` +
-        `Total Amount: ₹${amount}\n\n` +
-        `View / download PDF: ${pdfUrl}\n\n` +
-        `Thank you for your business!`;
-
-      const cleanPhone = customerPhone.replace(/[^\d]/g, '');
-      const whatsappUrl = cleanPhone
-        ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`
-        : `https://wa.me/?text=${encodeURIComponent(message)}`;
-
-      if (shareWindow && !shareWindow.closed) {
-        shareWindow.location.href = whatsappUrl;
-      } else {
-        // Popup blocked — fall back to same-tab navigation
-        window.location.href = whatsappUrl;
+      // Preferred path: native Web Share API with file attachment.
+      if (
+        navigator.canShare &&
+        navigator.canShare({ files: [file] }) &&
+        typeof navigator.share === 'function'
+      ) {
+        try {
+          await navigator.share({
+            title: `Invoice ${billNumber}`,
+            text: message,
+            files: [file],
+          });
+          return; // user picked WhatsApp (or any other app) from the share sheet
+        } catch (err) {
+          if (err?.name === 'AbortError') return; // user cancelled
+          // fall through to manual fallback
+        }
       }
+
+      // Fallback: download PDF locally, then open WhatsApp Web with the text.
+      downloadPdfLocally(file);
+      const whatsappUrl = customerPhone
+        ? `https://wa.me/${customerPhone}?text=${encodeURIComponent(message)}`
+        : `https://wa.me/?text=${encodeURIComponent(message)}`;
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      alert('PDF downloaded. Please attach it to your WhatsApp chat.');
     } catch (err) {
       console.error('WhatsApp share error:', err);
-      if (shareWindow && !shareWindow.closed) shareWindow.close();
       alert('Could not prepare bill for sharing. Please try again.');
     } finally {
       setGeneratingPDF(false);
     }
   };
 
-  // Share via Email — uploads the bill PDF, then triggers the user's mail
-  // client via a synthetic <a href="mailto:"> click so we stay on the invoice
-  // preview page.
+  // Share via Email — Web Share API when available, otherwise download the
+  // PDF locally and open the user's mail client (mailto) with the bill text.
   const handleEmailShare = async () => {
     setShowShareMenu(false);
+    const customerEmail = bill?.customer?.email || '';
+    const billNumber = bill?.billNumber || '';
+    const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
+    const companyName = company.name || 'Eco Pest Solutions';
+    const subject = `Invoice ${billNumber} from ${companyName}`;
+    const body =
+      `Dear Customer,\n\n` +
+      `Please find your invoice attached.\n\n` +
+      `Bill Number: ${billNumber}\n` +
+      `Total Amount: ₹${amount}\n\n` +
+      `Thank you for your business!\n\n` +
+      `Best regards,\n${companyName}`;
+
     setGeneratingPDF(true);
     try {
-      const pdfUrl = await uploadPdfAndGetUrl();
-      const customerEmail = bill?.customer?.email || '';
-      const billNumber = bill?.billNumber || '';
-      const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
-      const companyName = company.name || 'Eco Pest Solutions';
+      const file = await buildPdfFile();
 
-      const subject = `Invoice ${billNumber} from ${companyName}`;
-      const body =
-        `Dear Customer,\n\n` +
-        `Please find your invoice details below:\n\n` +
-        `Bill Number: ${billNumber}\n` +
-        `Total Amount: ₹${amount}\n\n` +
-        `View / download PDF: ${pdfUrl}\n\n` +
-        `Thank you for your business!\n\n` +
-        `Best regards,\n${companyName}`;
+      if (
+        navigator.canShare &&
+        navigator.canShare({ files: [file] }) &&
+        typeof navigator.share === 'function'
+      ) {
+        try {
+          await navigator.share({ title: subject, text: body, files: [file] });
+          return;
+        } catch (err) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
 
+      // Fallback: download the PDF and open the mail client.
+      downloadPdfLocally(file);
       const mailto = `mailto:${customerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-      // Use a hidden anchor so the mail client opens in a new window/handler
-      // without navigating away from the invoice preview.
       const a = document.createElement('a');
       a.href = mailto;
       a.target = '_blank';
@@ -321,6 +353,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      alert('PDF downloaded. Please attach it to your email.');
     } catch (err) {
       console.error('Email share error:', err);
       alert('Could not prepare bill for sharing. Please try again.');

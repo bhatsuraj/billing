@@ -9,6 +9,7 @@ import MagicLinkLoginPage from './pages/MagicLinkLoginPage';
 import MagicLoginVerifyPage from './pages/MagicLoginVerifyPage';
 import FirebaseTestPage from './pages/FirebaseTestPage';
 import DashboardPage from './pages/DashboardPage';
+import { Toaster } from './components/ui/sonner';
 import './App.css';
 
 const ProtectedRoute = ({ children }) => {
@@ -61,6 +62,7 @@ function App() {
   return (
     <AppProvider>
       <AppRoutes />
+      <Toaster position="top-right" richColors closeButton />
     </AppProvider>
   );
 }

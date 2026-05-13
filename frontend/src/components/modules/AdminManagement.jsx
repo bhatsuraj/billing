@@ -1,12 +1,58 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useApp } from '../../context/AppContext';
-import { Plus, X, Shield, UserCheck, User, Trash2, Lock, Mail, Phone as PhoneIcon, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { Plus, X, Shield, UserCheck, User, Trash2, Lock, Mail, Phone as PhoneIcon, Loader2, AlertCircle, Eye, EyeOff, Download, FileDown } from 'lucide-react';
 import PhoneInput, { isValidE164Phone } from '../ui/phone-input';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const emptyForm = { name: '', email: '', phone: '', password: '', role: 'assistant' };
+
+// Build a credentials PDF for one or more users using jsPDF. Plain-text,
+// single-column layout. Persists nothing.
+const generateCredentialsPdf = async (users, fileName) => {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+
+  const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+  let y = 18;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('Eco Pest Solutions – Login Credentials', 14, y);
+  y += 8;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text(`Generated: ${today}`, 14, y);
+  y += 10;
+
+  users.forEach((u, i) => {
+    if (y > 260) { doc.addPage(); y = 18; }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text(`${i + 1}. ${u.name || '—'}`, 14, y);
+    y += 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(11);
+    const lines = [
+      `Employee ID : ${u.employeeId || '—'}`,
+      `Role        : ${u.role === 'superior' ? 'Superior Admin' : 'Assistant Admin'}`,
+      `Email       : ${u.email || '—'}`,
+      `Phone       : ${u.phone || '—'}`,
+      `Password    : ${u.password || '—'}`,
+    ];
+    lines.forEach((line) => { doc.text(line, 18, y); y += 6; });
+    y += 4;
+    doc.setDrawColor(220);
+    doc.line(14, y, 196, y);
+    y += 6;
+  });
+
+  doc.setFontSize(9);
+  doc.setTextColor(120);
+  doc.text('Confidential – please share securely with the user.', 14, 287);
+  doc.save(fileName);
+};
 
 export default function AdminManagement() {
   const { currentUser, isSuperior } = useApp();
@@ -18,6 +64,10 @@ export default function AdminManagement() {
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Newly-created assistant (keeps plaintext password client-side so the
+  // Superior can download a credentials PDF once). Cleared after download or
+  // when the modal is reopened.
+  const [lastCreated, setLastCreated] = useState(null);
 
   useEffect(() => {
     loadUsers();
@@ -79,7 +129,16 @@ export default function AdminManagement() {
       });
       
       setSuccess(`Assistant ${form.name} (${data.employeeId}) added successfully! They can now login with email: ${form.email}`);
-      setTimeout(() => setSuccess(''), 5000);
+      // Keep the plaintext credentials in memory so the Superior can download
+      // a one-time credentials PDF for the new assistant.
+      setLastCreated({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        password: form.password.trim(),
+        employeeId: data.employeeId,
+        role: 'assistant',
+      });
       setShowModal(false);
       setForm(emptyForm);
       await loadUsers();
@@ -87,6 +146,29 @@ export default function AdminManagement() {
       setError(e.response?.data?.detail || 'Failed to add assistant');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDownloadLastCredentials = async () => {
+    if (!lastCreated) return;
+    try {
+      await generateCredentialsPdf(
+        [lastCreated],
+        `Credentials_${lastCreated.employeeId}_${lastCreated.name.replace(/\s+/g, '_')}.pdf`,
+      );
+    } catch (e) {
+      alert('Could not generate credentials PDF. Please try again.');
+    }
+  };
+
+  const handleDownloadAllCredentials = async () => {
+    if (!users.length) return;
+    // Use the live users list as-is — for legacy users without a plaintext
+    // password the PDF will show "—" in that field.
+    try {
+      await generateCredentialsPdf(users, `EcoPest_All_Credentials_${Date.now()}.pdf`);
+    } catch (e) {
+      alert('Could not generate credentials PDF. Please try again.');
     }
   };
 
@@ -147,17 +229,41 @@ export default function AdminManagement() {
           </h2>
           <p className="text-slate-500 text-sm">{users.length} registered users</p>
         </div>
-        <button 
-          data-testid="add-admin-button" 
-          onClick={() => { setShowModal(true); setError(''); setForm(emptyForm); }}
-          className="flex items-center gap-2 px-4 py-2.5 bg-green-700 text-white rounded-xl text-sm font-semibold hover:bg-green-800 transition-colors">
-          <Plus size={16} /> Add Assistant
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            data-testid="download-all-credentials-button"
+            onClick={handleDownloadAllCredentials}
+            disabled={users.length === 0}
+            className="flex items-center gap-2 px-4 py-2.5 bg-white text-slate-700 border border-slate-300 rounded-xl text-sm font-semibold hover:bg-slate-50 transition-colors disabled:opacity-50">
+            <FileDown size={16} /> Download All
+          </button>
+          <button 
+            data-testid="add-admin-button" 
+            onClick={() => { setShowModal(true); setError(''); setForm(emptyForm); setLastCreated(null); }}
+            className="flex items-center gap-2 px-4 py-2.5 bg-green-700 text-white rounded-xl text-sm font-semibold hover:bg-green-800 transition-colors">
+            <Plus size={16} /> Add Assistant
+          </button>
+        </div>
       </div>
 
       {success && (
-        <div className="p-4 bg-green-50 border border-green-200 rounded-xl text-green-700 text-sm font-medium">
-          {success}
+        <div className="p-4 bg-green-50 border border-green-200 rounded-xl text-green-700 text-sm font-medium flex items-center justify-between gap-3 flex-wrap">
+          <span>{success}</span>
+          {lastCreated && (
+            <div className="flex items-center gap-2">
+              <button
+                data-testid="download-credentials-button"
+                onClick={handleDownloadLastCredentials}
+                className="flex items-center gap-2 px-3 py-1.5 bg-green-700 text-white rounded-lg text-xs font-semibold hover:bg-green-800 transition-colors">
+                <Download size={14} /> Download Credentials PDF
+              </button>
+              <button
+                onClick={() => { setSuccess(''); setLastCreated(null); }}
+                className="text-green-700 hover:text-green-900 text-xs font-medium">
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
       )}
 

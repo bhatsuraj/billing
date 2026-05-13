@@ -1,5 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, UploadFile, File
-from fastapi.responses import Response
+from fastapi import FastAPI, APIRouter, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -39,7 +38,6 @@ bills_collection = db['bills']
 company_collection = db['company']
 notifications_collection = db['notifications']
 services_collection = db['services']
-shared_pdfs_collection = db['shared_pdfs']
 
 # Create the main app without a prefix
 app = FastAPI()
@@ -765,55 +763,6 @@ async def replace_services(services: List[Dict[str, Any]]):
         await services_collection.insert_many(cleaned)
     saved = await services_collection.find({}, {"_id": 0}).to_list(10000)
     return saved
-
-
-# ---------------------------------------------------------------------------
-# Shared PDFs (for WhatsApp/Email sharing of bills)
-# ---------------------------------------------------------------------------
-@api_router.post("/share/upload-pdf")
-async def upload_shared_pdf(file: UploadFile = File(...)):
-    """Accept a PDF blob and store it so a public link can be shared via
-    WhatsApp/Email. Returns the shareable URL path (callers should prepend the
-    backend origin)."""
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="Filename required")
-    
-    contents = await file.read()
-    if not contents:
-        raise HTTPException(status_code=400, detail="Empty file")
-    if len(contents) > 15 * 1024 * 1024:  # 15 MB hard limit
-        raise HTTPException(status_code=413, detail="PDF too large (max 15 MB)")
-
-    share_id = str(uuid.uuid4())
-    await shared_pdfs_collection.insert_one({
-        "id": share_id,
-        "filename": file.filename,
-        "content": contents,  # motor stores bytes as BSON Binary natively
-        "size": len(contents),
-        "createdAt": datetime.now(timezone.utc).isoformat(),
-    })
-    return {
-        "share_id": share_id,
-        "filename": file.filename,
-        "url": f"/api/share/pdf/{share_id}",
-    }
-
-
-@api_router.get("/share/pdf/{share_id}")
-async def get_shared_pdf(share_id: str):
-    doc = await shared_pdfs_collection.find_one({"id": share_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="PDF not found or expired")
-    
-    filename = doc.get("filename", "bill.pdf")
-    content = doc.get("content")
-    if isinstance(content, dict):  # motor sometimes wraps Binary in dict
-        content = bytes(content.get("$binary", b""))
-    return Response(
-        content=content,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
-    )
 
 
 # ---------------------------------------------------------------------------
