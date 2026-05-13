@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { useApp } from '../context/AppContext';
 import { t } from '../i18n/translations';
-import { Leaf, User, Mail, Lock, Globe, Shield, Loader2, AlertCircle } from 'lucide-react';
+import { Leaf, User, Mail, Lock, Globe, Shield, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 const LANG_OPTIONS = [
   { code: 'en', label: 'English' },
@@ -142,9 +142,15 @@ export default function SimpleRegisterPage() {
                 <label className="block text-sm font-semibold text-slate-700 mb-2">Password</label>
                 <div className="relative">
                   <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input name="password" type="password"
-                    className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
+                  <input name="password" type={showPassword ? "text" : "password"}
+                    className="w-full pl-10 pr-12 py-3 border border-slate-300 rounded-xl bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition-all"
                     placeholder="At least 6 characters" value={form.password} onChange={handleChange} />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
               </div>
 
@@ -177,6 +183,11 @@ export default function SimpleRegisterPage() {
               </Link>
             </p>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
         </div>
       </div>
     </div>
