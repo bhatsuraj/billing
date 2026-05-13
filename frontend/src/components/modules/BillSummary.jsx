@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../i18n/translations';
-import { Eye, FileText, Search, Filter, Download, FileSpreadsheet, FileDown } from 'lucide-react';
+import { Eye, FileText, Search, Filter, Download, FileSpreadsheet, FileDown, Ban } from 'lucide-react';
 import InvoicePreview from './InvoicePreview';
 import { useConfirm } from '../ui/confirm-dialog';
 
@@ -20,8 +20,8 @@ const getMonthKey = (dateStr) => {
 };
 
 export default function BillSummary() {
-  const { language, getBills, tick } = useApp();
-  const { notify } = useConfirm();
+  const { language, getBills, tick, cancelBill } = useApp();
+  const { notify, confirm } = useConfirm();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
@@ -122,6 +122,21 @@ export default function BillSummary() {
     setExportOpen(false);
   };
 
+  const handleCancel = async (bill) => {
+    const ok = await confirm({
+      title: `Cancel bill ${bill.billNumber}?`,
+      message:
+        `This will mark ${bill.billNumber} (${bill.customerName || 'customer'}, ` +
+        `₹${(bill.grandTotal || bill.total || 0).toLocaleString('en-IN')}) as CANCELLED. ` +
+        'The bill record will be preserved but flagged as cancelled. Continue?',
+      confirmText: 'Cancel Bill',
+      cancelText: 'Keep Bill',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    cancelBill(bill.billNumber, '');
+  };
+
   return (
     <div className="fade-in space-y-5">
       {/* Header */}
@@ -204,6 +219,7 @@ export default function BillSummary() {
             <option value="pending">{t(language, 'pending')}</option>
             <option value="approved">{t(language, 'approved')}</option>
             <option value="rejected">{t(language, 'rejected')}</option>
+            <option value="cancelled">{t(language, 'cancelled')}</option>
           </select>
         </div>
         <div className="flex items-center gap-3 mt-3">
@@ -251,14 +267,16 @@ export default function BillSummary() {
                   const status = bill.status || 'pending';
                   const cls = status === 'approved' ? 'bg-green-100 text-green-700'
                             : status === 'rejected' ? 'bg-red-100 text-red-700'
+                            : status === 'cancelled' ? 'bg-slate-200 text-slate-600 line-through'
                             : 'bg-amber-100 text-amber-700';
+                  const isCancelled = status === 'cancelled';
                   return (
-                    <tr key={bill.id} className="hover:bg-slate-50 transition-colors">
+                    <tr key={bill.id} className={`hover:bg-slate-50 transition-colors ${isCancelled ? 'opacity-70' : ''}`}>
                       <td className="px-4 py-3 text-sm text-slate-500">{idx + 1}</td>
                       <td className="px-4 py-3 text-sm text-slate-700">{getMonthLabel(bill.date)}</td>
                       <td className="px-4 py-3 text-sm text-slate-600">{bill.date}</td>
                       <td className="px-4 py-3">
-                        <span className="font-mono font-semibold text-green-700 text-sm">{bill.billNumber}</span>
+                        <span className={`font-mono font-semibold text-green-700 text-sm ${isCancelled ? 'line-through' : ''}`}>{bill.billNumber}</span>
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900 text-sm">{bill.customerName}</p>
@@ -273,12 +291,20 @@ export default function BillSummary() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center justify-center">
+                        <div className="flex items-center justify-center gap-2 flex-wrap">
                           <button data-testid={`view-bill-${bill.id}`} onClick={() => setPreviewBill(bill)}
                             className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 rounded-lg transition-colors">
                             <Eye size={12} />
                             {t(language, 'viewBill')}
                           </button>
+                          {!isCancelled && (
+                            <button data-testid={`cancel-bill-${bill.id}`} onClick={() => handleCancel(bill)}
+                              title="Cancel this bill"
+                              className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors">
+                              <Ban size={12} />
+                              {t(language, 'cancelBill')}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

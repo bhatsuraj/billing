@@ -427,6 +427,35 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const cancelBill = (billNumber, reason = '') => {
+    const list = billsRef.current;
+    const target = list.find(b => b.billNumber === billNumber);
+    saveBills(list.map(b => b.billNumber === billNumber
+      ? {
+          ...b,
+          status: 'cancelled',
+          cancelledBy: currentUser?.name,
+          cancelledById: currentUser?.id,
+          cancelledAt: new Date().toISOString(),
+          cancelReason: reason,
+        }
+      : b
+    ));
+    // Notify the original creator (if known and different from the canceller)
+    const senderId = target?.createdById
+      || target?.verificationRequestedById
+      || usersRef.current.find(u => u.name === target?.createdBy)?.id;
+    if (senderId && String(senderId) !== String(currentUser?.id)) {
+      addNotificationFor([senderId], {
+        type: 'bill_cancelled',
+        title: `Bill ${billNumber} cancelled`,
+        message: `${currentUser?.name || 'A user'} cancelled invoice ${billNumber}.${reason ? ' Reason: ' + reason : ''}`,
+        billNumber,
+        link: '/dashboard/bill-summary',
+      });
+    }
+  };
+
   const requestVerification = (billNumber, assistantUserIds, reason = '') => {
     const list = billsRef.current;
     const target = list.find(b => b.billNumber === billNumber);
@@ -506,7 +535,7 @@ export const AppProvider = ({ children }) => {
       getVerificationRequestsFor, getVerificationRequestsSentBy, getPendingVerificationsCount,
       isSuperior, isAssistant, isFirstUser, getAssistants,
       getPendingBillsCount,
-      approveBill, rejectBill,
+      approveBill, rejectBill, cancelBill,
       // notifications
       getNotifications, getUnreadCount, addNotificationFor, markAllRead, clearNotifications,
       // verification

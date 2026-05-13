@@ -4,6 +4,7 @@ import { t } from '../../i18n/translations';
 import { ShieldCheck, Eye, Inbox, Send, CheckCircle, XCircle, Pencil, Clock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import InvoicePreview from './InvoicePreview';
+import { useConfirm } from '../ui/confirm-dialog';
 
 // Small section header used above each bucket of requests
 const SectionHeader = ({ icon: Icon, label, count, tint = 'slate' }) => (
@@ -21,6 +22,7 @@ export default function VerificationRequests() {
     approveBill, rejectBill, isSuperior, getUsers,
   } = useApp();
   const navigate = useNavigate();
+  const { confirm } = useConfirm();
   const [previewBill, setPreviewBill] = useState(null);
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -45,6 +47,21 @@ export default function VerificationRequests() {
     showToast(`✓ ${billNumber} marked verified`);
   };
 
+  const onSelfApprove = async (billNumber) => {
+    const ok = await confirm({
+      title: `Self-approve ${billNumber}?`,
+      message:
+        'You are approving a verification request you sent yourself. ' +
+        'This will mark the bill as verified. Continue?',
+      confirmText: 'Self-Approve',
+      cancelText: 'Cancel',
+      variant: 'primary',
+    });
+    if (!ok) return;
+    approveBill(billNumber);
+    showToast(`✓ ${billNumber} self-approved`);
+  };
+
   const submitReject = () => {
     if (!rejectingId) return;
     rejectBill(rejectingId, rejectReason || 'No reason provided');
@@ -55,9 +72,10 @@ export default function VerificationRequests() {
 
   const StatusChip = ({ status }) => {
     const map = {
-      pending:  'bg-amber-100 text-amber-700',
-      approved: 'bg-green-100 text-green-700',
-      rejected: 'bg-red-100 text-red-700',
+      pending:   'bg-amber-100 text-amber-700',
+      approved:  'bg-green-100 text-green-700',
+      rejected:  'bg-red-100 text-red-700',
+      cancelled: 'bg-slate-200 text-slate-600',
     };
     return (
       <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${map[status] || map.pending}`}>
@@ -118,12 +136,21 @@ export default function VerificationRequests() {
                 </>
               )}
               {!showActions && isSuperior() && bill.status === 'pending' && (
-                <button data-testid={`edit-vr-${bill.id}`}
-                  onClick={() => navigate(`/dashboard/bill-generate/${encodeURIComponent(bill.billNumber)}`)}
-                  title="Edit bill"
-                  className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-amber-500 hover:bg-amber-600 rounded-lg transition-colors">
-                  <Pencil size={12} /> {t(language, 'edit')}
-                </button>
+                <>
+                  <button
+                    data-testid={`self-approve-vr-${bill.id}`}
+                    onClick={() => onSelfApprove(bill.billNumber)}
+                    title="Self-approve this request"
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors">
+                    <CheckCircle size={12} /> {t(language, 'selfApprove')}
+                  </button>
+                  <button data-testid={`edit-vr-${bill.id}`}
+                    onClick={() => navigate(`/dashboard/bill-generate/${encodeURIComponent(bill.billNumber)}`)}
+                    title="Edit bill"
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-amber-500 hover:bg-amber-600 rounded-lg transition-colors">
+                    <Pencil size={12} /> {t(language, 'edit')}
+                  </button>
+                </>
               )}
             </div>
           </td>
