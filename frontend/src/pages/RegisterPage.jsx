@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { useApp } from '../context/AppContext';
@@ -23,6 +23,27 @@ export default function RegisterPage() {
   const [success, setSuccess] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(true);
+
+  // If a Superior already exists, the public Register page is closed —
+  // assistants must be created from Admin Management instead.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await axios.get(`${API}/auth/superior-exists`);
+        if (active && data?.exists) {
+          navigate('/login', { replace: true });
+          return;
+        }
+      } catch (e) {
+        // If the check fails, fall back to showing the form (server will still reject).
+      } finally {
+        if (active) setChecking(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [navigate]);
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -59,9 +80,14 @@ export default function RegisterPage() {
         password: form.password.trim(),
       });
       
-      setSuccess(`Account created successfully! You are ${data.role === 'superior' ? 'Superior Admin' : 'Assistant'} (${data.employeeId}). Redirecting to login...`);
-      setTimeout(() => navigate('/login-simple'), 2000);
+      setSuccess(`Account created successfully! You are Superior Admin (${data.employeeId}). Redirecting to login...`);
+      setTimeout(() => navigate('/login'), 2000);
     } catch (e) {
+      if (e.response?.status === 403) {
+        // Someone else just created a superior — bounce to login.
+        navigate('/login', { replace: true });
+        return;
+      }
       if (e.response?.data?.detail) {
         setError(e.response.data.detail);
       } else {
@@ -71,6 +97,17 @@ export default function RegisterPage() {
       setBusy(false);
     }
   };
+
+  if (checking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-green-50">
+        <div className="flex items-center gap-3 text-green-800">
+          <Loader2 className="animate-spin" size={20} />
+          <span className="text-sm font-medium">Checking registration availability…</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex" style={{ fontFamily: "'DM Sans', sans-serif" }}>

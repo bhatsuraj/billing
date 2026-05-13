@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { useApp } from '../context/AppContext';
@@ -22,6 +22,21 @@ export default function SimpleLoginPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [superiorExists, setSuperiorExists] = useState(true);
+
+  // Hide the "Register Now" link once a Superior Admin already exists.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await axios.get(`${API}/auth/superior-exists`);
+        if (active) setSuperiorExists(Boolean(data?.exists));
+      } catch (_e) {
+        // Default to hidden on failure (safer than exposing register link).
+      }
+    })();
+    return () => { active = false; };
+  }, []);
 
   const handleLogin = async () => {
     setError('');
@@ -178,10 +193,16 @@ export default function SimpleLoginPage() {
             </div>
 
             <p className="mt-6 text-center text-slate-500 text-sm">
-              {t(language, 'noAccount')}{' '}
-              <Link to="/register-simple" className="text-green-700 font-semibold hover:text-green-800 transition-colors">
-                {t(language, 'registerNow')}
-              </Link>
+              {superiorExists ? (
+                <span>Need an account? Please contact your administrator.</span>
+              ) : (
+                <>
+                  {t(language, 'noAccount')}{' '}
+                  <Link data-testid="register-link" to="/register" className="text-green-700 font-semibold hover:text-green-800 transition-colors">
+                    {t(language, 'registerNow')}
+                  </Link>
+                </>
+              )}
             </p>
           </div>
         </div>

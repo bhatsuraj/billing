@@ -177,88 +177,136 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
 
   const handlePrint = () => window.print();
 
-  const handlePDF = () => {
+  // Build a PDF Blob from the current invoice DOM (shared by download + share).
+  const buildPdfBlob = async () => {
+    const { default: html2pdf } = await import('html2pdf.js');
+    const element = invoiceRef.current;
+    return html2pdf()
+      .set({
+        margin: 0,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          allowTaint: true,
+          logging: false,
+          backgroundColor: '#ffffff',
+          windowWidth: element.scrollWidth,
+          windowHeight: element.scrollHeight,
+        },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
+        pagebreak: {
+          mode: ['avoid-all', 'css', 'legacy'],
+          before: '.page-break-before',
+          after: '.page-break-after',
+          avoid: ['tr', 'td'],
+        },
+      })
+      .from(element)
+      .outputPdf('blob');
+  };
+
+  const buildPdfFilename = () => {
+    const billNum = bill?.billNumber?.replace('BILL-', '').replace('EPS', '') || '001';
+    const billType = bill?.type === 'tax' ? 'TaxInvoice' : 'CashBill';
+    return `${billType}_${billNum}.pdf`;
+  };
+
+  const handlePDF = async () => {
     setGeneratingPDF(true);
-    import('html2pdf.js').then(({ default: html2pdf }) => {
-      const billNum = bill.billNumber?.replace('BILL-', '').replace('EPS', '') || '001';
-      const billType = bill.type === 'tax' ? 'TaxInvoice' : 'CashBill';
-      
-      const element = invoiceRef.current;
-      
-      // Use the element directly - proper page breaks for multi-page content
-      html2pdf()
-        .set({
-          margin: 0,  // No margins - element already has padding
-          filename: `${billType}_${billNum}.pdf`,
-          image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { 
-            scale: 2,  // High quality
-            useCORS: true, 
-            allowTaint: true, 
-            logging: false, 
-            backgroundColor: '#ffffff',
-            windowWidth: element.scrollWidth,
-            windowHeight: element.scrollHeight
-          },
-          jsPDF: { 
-            unit: 'mm', 
-            format: 'a4', 
-            orientation: 'portrait',
-            compress: true
-          },
-          pagebreak: { 
-            mode: ['avoid-all', 'css', 'legacy'],  // Allow page breaks when needed
-            before: '.page-break-before',
-            after: '.page-break-after',
-            avoid: ['tr', 'td']  // Avoid breaking table rows
-          }
-        })
-        .from(element)
-        .save()
-        .then(() => setGeneratingPDF(false))
-        .catch(err => {
-          console.error('PDF generation error:', err);
-          alert('PDF generation failed. Please try again.');
-          setGeneratingPDF(false);
-        });
-    }).catch(err => {
-      console.error('Failed to load html2pdf:', err);
-      alert('PDF library failed to load. Please refresh and try again.');
+    try {
+      const blob = await buildPdfBlob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = buildPdfFilename();
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      console.error('PDF generation error:', err);
+      alert('PDF generation failed. Please try again.');
+    } finally {
       setGeneratingPDF(false);
-    });
+    }
   };
 
-  // Share via WhatsApp
-  const handleWhatsAppShare = () => {
-    const customerPhone = bill?.customer?.phone || '';
-    const billNumber = bill?.billNumber || '';
-    const amount = bill?.totalAmount?.toLocaleString('en-IN') || '0';
-    const companyName = company.name || 'Eco Pest Solutions';
-    
-    const message = `Hi! Your bill from ${companyName}\n\nBill No: ${billNumber}\nTotal Amount: ₹${amount}\n\nThank you for your business!`;
-    
-    // Remove country code and special characters for WhatsApp
-    const cleanPhone = customerPhone.replace(/[^\d]/g, '');
-    const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
-    
-    window.open(whatsappUrl, '_blank');
-    setShowShareMenu(false);
+  // Upload the freshly-generated PDF to the backend and return a public URL
+  // that can be sent over WhatsApp/Email.
+  const uploadPdfAndGetUrl = async () => {
+    const blob = await buildPdfBlob();
+    const filename = buildPdfFilename();
+    const fd = new FormData();
+    fd.append('file', blob, filename);
+    const backend = process.env.REACT_APP_BACKEND_URL;
+    const res = await fetch(`${backend}/api/share/upload-pdf`, { method: 'POST', body: fd });
+    if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+    const data = await res.json();
+    return `${backend}${data.url}`;
   };
 
-  // Share via Email
-  const handleEmailShare = () => {
-    const customerEmail = bill?.customer?.email || '';
-    const billNumber = bill?.billNumber || '';
-    const amount = bill?.totalAmount?.toLocaleString('en-IN') || '0';
-    const companyName = company.name || 'Eco Pest Solutions';
-    
-    const subject = `Invoice ${billNumber} from ${companyName}`;
-    const body = `Dear Customer,\n\nPlease find your invoice details below:\n\nBill Number: ${billNumber}\nTotal Amount: ₹${amount}\n\nThank you for your business!\n\nBest regards,\n${companyName}`;
-    
-    const mailtoUrl = `mailto:${customerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    
-    window.location.href = mailtoUrl;
+  // Share via WhatsApp — uploads the bill PDF, then opens WhatsApp with a link.
+  const handleWhatsAppShare = async () => {
     setShowShareMenu(false);
+    setGeneratingPDF(true);
+    try {
+      const pdfUrl = await uploadPdfAndGetUrl();
+      const customerPhone = bill?.customer?.phone || '';
+      const billNumber = bill?.billNumber || '';
+      const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
+      const companyName = company.name || 'Eco Pest Solutions';
+
+      const message =
+        `Hi! Your invoice from ${companyName}\n\n` +
+        `Bill No: ${billNumber}\n` +
+        `Total Amount: ₹${amount}\n\n` +
+        `View / download PDF: ${pdfUrl}\n\n` +
+        `Thank you for your business!`;
+
+      const cleanPhone = customerPhone.replace(/[^\d]/g, '');
+      const whatsappUrl = cleanPhone
+        ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`
+        : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.error('WhatsApp share error:', err);
+      alert('Could not prepare bill for sharing. Please try again.');
+    } finally {
+      setGeneratingPDF(false);
+    }
+  };
+
+  // Share via Email — uploads the bill PDF, then opens the user's mail client.
+  const handleEmailShare = async () => {
+    setShowShareMenu(false);
+    setGeneratingPDF(true);
+    try {
+      const pdfUrl = await uploadPdfAndGetUrl();
+      const customerEmail = bill?.customer?.email || '';
+      const billNumber = bill?.billNumber || '';
+      const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
+      const companyName = company.name || 'Eco Pest Solutions';
+
+      const subject = `Invoice ${billNumber} from ${companyName}`;
+      const body =
+        `Dear Customer,\n\n` +
+        `Please find your invoice details below:\n\n` +
+        `Bill Number: ${billNumber}\n` +
+        `Total Amount: ₹${amount}\n\n` +
+        `View / download PDF: ${pdfUrl}\n\n` +
+        `Thank you for your business!\n\n` +
+        `Best regards,\n${companyName}`;
+
+      const mailto = `mailto:${customerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.location.href = mailto;
+    } catch (err) {
+      console.error('Email share error:', err);
+      alert('Could not prepare bill for sharing. Please try again.');
+    } finally {
+      setGeneratingPDF(false);
+    }
   };
 
   // Phone string helper
@@ -280,21 +328,27 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         <div className="relative">
           <button 
             onClick={() => setShowShareMenu(!showShareMenu)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 shadow-lg transition-colors">
-            <Share2 size={15} /> Share
+            data-testid="share-invoice-button"
+            disabled={generatingPDF}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 shadow-lg transition-colors disabled:opacity-60">
+            <Share2 size={15} /> {generatingPDF ? 'Preparing...' : 'Share'}
           </button>
           
           {showShareMenu && (
             <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
               <button
                 onClick={handleWhatsAppShare}
-                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-green-50 transition-colors text-left">
+                data-testid="share-whatsapp-button"
+                disabled={generatingPDF}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-green-50 transition-colors text-left disabled:opacity-60">
                 <MessageCircle size={18} className="text-green-600" />
                 <span className="text-sm font-medium text-slate-700">WhatsApp</span>
               </button>
               <button
                 onClick={handleEmailShare}
-                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-blue-50 transition-colors text-left border-t border-slate-100">
+                data-testid="share-email-button"
+                disabled={generatingPDF}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-blue-50 transition-colors text-left border-t border-slate-100 disabled:opacity-60">
                 <Mail size={18} className="text-blue-600" />
                 <span className="text-sm font-medium text-slate-700">Email</span>
               </button>

@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, UploadFile, File
+from fastapi.responses import Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -38,6 +39,7 @@ bills_collection = db['bills']
 company_collection = db['company']
 notifications_collection = db['notifications']
 services_collection = db['services']
+shared_pdfs_collection = db['shared_pdfs']
 
 # Create the main app without a prefix
 app = FastAPI()
@@ -204,33 +206,46 @@ class SimpleLoginBody(BaseModel):
 class SimpleRegisterBody(BaseModel):
     name: str
     email: str
+    phone: Optional[str] = ""
     password: str
+
+
+@api_router.get("/auth/superior-exists")
+async def superior_exists():
+    """Returns whether a Superior Admin has already been registered.
+    Used by the public Register page to hide itself once the system is initialised."""
+    count = await users_collection.count_documents({"role": "superior"})
+    return {"exists": count > 0}
 
 
 @api_router.post("/auth/simple-register")
 async def simple_register(body: SimpleRegisterBody):
-    """Temporary registration endpoint for testing while Firebase propagates.
+    """Public registration endpoint — used ONLY to create the very first Superior Admin.
     
-    Creates user in MongoDB with email/password (plain text for now).
-    First user becomes Superior Admin, subsequent users become Assistants.
+    Once a Superior Admin exists, this endpoint is locked and assistants must be
+    created from the in-app Admin Management screen (via /auth/create-assistant).
     """
-    # Check if email already exists
+    # Lock the endpoint once a superior already exists
+    superior_count = await users_collection.count_documents({"role": "superior"})
+    if superior_count > 0:
+        raise HTTPException(
+            status_code=403,
+            detail="Registration is closed. A Superior Admin already exists. Please contact the administrator.",
+        )
+
+    # Check if email already exists (paranoia — shouldn't happen on first user)
     existing = await users_collection.find_one({"email": body.email}, {"_id": 0})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
     
-    # Check if this is the first user
-    total_users = await users_collection.count_documents({})
-    is_first_user = total_users == 0
-    
-    role = "superior" if is_first_user else "assistant"
-    employee_id = "ECO001" if is_first_user else f"ECO{str(total_users + 1).zfill(3)}"
+    role = "superior"
+    employee_id = "ECO001"
     
     new_user = {
         "id": str(uuid.uuid4()),
         "name": body.name,
         "email": body.email,
-        "phone": "",
+        "phone": body.phone or "",
         "password": body.password,  # Plain text for now (temporary)
         "role": role,
         "employeeId": employee_id,
@@ -241,10 +256,48 @@ async def simple_register(body: SimpleRegisterBody):
     await users_collection.insert_one(dict(new_user))
     
     logging.info(
-        f"Simple auth: Created user {body.email} as {role.upper()} ({employee_id})"
+        f"Simple auth: Created FIRST user {body.email} as {role.upper()} ({employee_id})"
     )
     
     return {"message": "Registration successful", "role": role, "employeeId": employee_id}
+
+
+@api_router.post("/auth/create-assistant")
+async def create_assistant(body: SimpleRegisterBody):
+    """Create an Assistant Admin. Used by the Superior from Admin Management.
+    
+    Requires that a Superior already exists (otherwise the very first user must
+    register via /auth/simple-register and become the Superior).
+    """
+    superior_count = await users_collection.count_documents({"role": "superior"})
+    if superior_count == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="No Superior Admin exists yet. Please register the first user via the Register page.",
+        )
+
+    existing = await users_collection.find_one({"email": body.email}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    total_users = await users_collection.count_documents({})
+    employee_id = f"ECO{str(total_users + 1).zfill(3)}"
+
+    new_user = {
+        "id": str(uuid.uuid4()),
+        "name": body.name,
+        "email": body.email,
+        "phone": body.phone or "",
+        "password": body.password,
+        "role": "assistant",
+        "employeeId": employee_id,
+        "firebase_uid": "",
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+    await users_collection.insert_one(dict(new_user))
+    logging.info(f"Admin: Created assistant {body.email} ({employee_id})")
+    return {"message": "Assistant created", "role": "assistant", "employeeId": employee_id}
 
 
 @api_router.post("/auth/simple-login")
@@ -669,6 +722,55 @@ async def replace_services(services: List[Dict[str, Any]]):
         await services_collection.insert_many(cleaned)
     saved = await services_collection.find({}, {"_id": 0}).to_list(10000)
     return saved
+
+
+# ---------------------------------------------------------------------------
+# Shared PDFs (for WhatsApp/Email sharing of bills)
+# ---------------------------------------------------------------------------
+@api_router.post("/share/upload-pdf")
+async def upload_shared_pdf(file: UploadFile = File(...)):
+    """Accept a PDF blob and store it so a public link can be shared via
+    WhatsApp/Email. Returns the shareable URL path (callers should prepend the
+    backend origin)."""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Filename required")
+    
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Empty file")
+    if len(contents) > 15 * 1024 * 1024:  # 15 MB hard limit
+        raise HTTPException(status_code=413, detail="PDF too large (max 15 MB)")
+
+    share_id = str(uuid.uuid4())
+    await shared_pdfs_collection.insert_one({
+        "id": share_id,
+        "filename": file.filename,
+        "content": contents,  # motor stores bytes as BSON Binary natively
+        "size": len(contents),
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+    })
+    return {
+        "share_id": share_id,
+        "filename": file.filename,
+        "url": f"/api/share/pdf/{share_id}",
+    }
+
+
+@api_router.get("/share/pdf/{share_id}")
+async def get_shared_pdf(share_id: str):
+    doc = await shared_pdfs_collection.find_one({"id": share_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="PDF not found or expired")
+    
+    filename = doc.get("filename", "bill.pdf")
+    content = doc.get("content")
+    if isinstance(content, dict):  # motor sometimes wraps Binary in dict
+        content = bytes(content.get("$binary", b""))
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 
 # ---------------------------------------------------------------------------

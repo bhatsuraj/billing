@@ -71,7 +71,7 @@ export default function AdminManagement() {
 
     setBusy(true);
     try {
-      const { data } = await axios.post(`${API}/auth/simple-register`, {
+      const { data } = await axios.post(`${API}/auth/create-assistant`, {
         name: form.name.trim(),
         email: form.email.trim(),
         phone: form.phone.trim(),
