@@ -7,6 +7,7 @@ import SimpleLoginPage from './pages/SimpleLoginPage';
 import SimpleRegisterPage from './pages/SimpleRegisterPage';
 import MagicLinkLoginPage from './pages/MagicLinkLoginPage';
 import MagicLoginVerifyPage from './pages/MagicLoginVerifyPage';
+import FirebaseTestPage from './pages/FirebaseTestPage';
 import DashboardPage from './pages/DashboardPage';
 import './App.css';
 
@@ -33,6 +34,9 @@ function AppRoutes() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Firebase Test Page */}
+        <Route path="/firebase-test" element={<FirebaseTestPage />} />
+        
         {/* Magic Link Login (Email - No Firebase) */}
         <Route path="/magic-login" element={currentUser ? <Navigate to="/dashboard" replace /> : <MagicLinkLoginPage />} />
         <Route path="/magic-login/verify" element={<MagicLoginVerifyPage />} />
