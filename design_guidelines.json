@@ -1,0 +1,103 @@
+{
+  "theme": "light",
+  "archetype": "Organic & Earthy",
+  "typography": {
+    "fonts": {
+      "heading": "Outfit",
+      "body": "DM Sans",
+      "signature": "Caveat"
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-white",
+      "h2": "text-2xl sm:text-3xl font-semibold tracking-tight text-slate-800 dark:text-slate-100",
+      "h3": "text-xl sm:text-2xl font-medium text-slate-800 dark:text-slate-100",
+      "h4": "text-lg font-medium text-slate-700 dark:text-slate-200",
+      "body": "text-base leading-relaxed text-slate-600 dark:text-slate-300",
+      "small": "text-sm text-slate-500 dark:text-slate-400",
+      "overline": "text-xs font-bold uppercase tracking-[0.2em] text-green-700 dark:text-green-400"
+    }
+  },
+  "colors": {
+    "background": "bg-slate-50 dark:bg-slate-950",
+    "surface": "bg-white dark:bg-slate-900",
+    "primary": {
+      "DEFAULT": "bg-green-700",
+      "hover": "hover:bg-green-800",
+      "text": "text-green-700 dark:text-green-500",
+      "border": "border-green-700"
+    },
+    "secondary": {
+      "DEFAULT": "bg-emerald-100 dark:bg-emerald-900/30",
+      "text": "text-emerald-800 dark:text-emerald-300",
+      "border": "border-emerald-200 dark:border-emerald-800"
+    },
+    "text": {
+      "primary": "text-slate-900 dark:text-slate-50",
+      "secondary": "text-slate-600 dark:text-slate-400",
+      "muted": "text-slate-500 dark:text-slate-500",
+      "inverse": "text-white"
+    },
+    "border": "border-slate-200 dark:border-slate-800"
+  },
+  "layout": {
+    "spacing": {
+      "container": "p-6 sm:p-8 lg:p-12",
+      "gap": "gap-6 lg:gap-8",
+      "section": "py-12 lg:py-16"
+    },
+    "grid": {
+      "dashboard": "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6",
+      "bento": "grid grid-cols-1 md:grid-cols-12 gap-6"
+    },
+    "surfaces": {
+      "card": "bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-green-200 dark:hover:border-green-900 transition-all duration-200",
+      "header": "bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 sticky top-0 z-50",
+      "sidebar": "bg-slate-900 dark:bg-slate-950 text-slate-300" 
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": "inline-flex items-center justify-center rounded-lg bg-green-700 px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900",
+      "secondary": "inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-6 py-3 text-sm font-medium text-slate-900 dark:text-slate-100 transition-colors hover:bg-slate-50 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-200 focus:ring-offset-2",
+      "ghost": "inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+    },
+    "inputs": {
+      "default": "flex h-11 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all text-slate-900 dark:text-slate-100"
+    },
+    "tables": {
+      "container": "w-full rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden",
+      "header": "bg-slate-50 dark:bg-slate-800/50 text-left text-sm font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider",
+      "row": "border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors"
+    }
+  },
+  "media": {
+    "images": [
+      {
+        "category": "auth_background",
+        "url": "https://images.unsplash.com/photo-1773700066931-f33f507cfbd3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzNTl8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGdyZWVuJTIwd2hpdGUlMjBncmFkaWVudHxlbnwwfHx8fDE3Nzc5MTMwMTB8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Green and white abstract gradient for login/register page background."
+      },
+      {
+        "category": "auth_accent",
+        "url": "https://images.unsplash.com/photo-1730320631955-fb257a118940?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwxfHxwZXN0JTIwY29udHJvbCUyMGdyZWVufGVufDB8fHx8MTc3NzkxMjk5M3ww&ixlib=rb-4.1.0&q=85",
+        "description": "A bug on a green leaf, useful for eco pest control visual flair or split screen auth."
+      }
+    ],
+    "icons": {
+      "library": "lucide-react",
+      "instructions": "Use lucide-react icons for sidebar (LayoutDashboard, FileText, Users, List, Leaf, LogOut). Use Leaf or Bug as the main brand logo icon."
+    }
+  },
+  "instructions_to_main_agent": {
+    "project_setup": "Initialize a React app with tailwindcss. Use js, not tsx. Ensure dark mode is supported via tailwind 'dark:' classes, though the default is light mode.",
+    "state_management": "Use React Context or simple state combined with LocalStorage for persisting Bills, Customers, Requests, and Auth status. No backend is required.",
+    "multilingual": "Create a simple i18n utility or dictionary object for English, Hindi, and Kannada. Include a dropdown in the header to switch languages.",
+    "company_details": "Use hardcoded company details: 'Eco Pest Solutions', Address: 'No.281, 3RD Floor, 3rd Main, 4th Cross, B-Block, Vijayanandanagar, Nandini Layout Post, Bangalore-560096', Phones: '9731066971 / 9481566971 / 9663996594', Email: 'mge.ecopestsolutions@gmail.com'.",
+    "services_list": "Include 'Pest Control Service' and 'Smoke Service for Insects'. Allow users to add dynamic custom services to a bill.",
+    "invoice_generation": "Use html2pdf.js for exporting the Invoice component to PDF. Design the invoice explicitly for print (A4 proportions, clean white background, clear borders).",
+    "seal_and_signature": "MOCK the Company Seal using a circular div with border and text, or an SVG badge. MOCK the signature using a stylized cursive font like 'Caveat' (import via Google Fonts). DO NOT USE external placeholder image URLs for these.",
+    "routing": "/login, /register, /dashboard (default route for authenticated users), /dashboard/bill-generate, /dashboard/customers, /dashboard/bill-summary, /dashboard/requests.",
+    "testing": "All interactive elements (inputs, buttons, language toggle) MUST have a 'data-testid' attribute using kebab-case role-based naming (e.g., 'login-submit-button', 'language-select-dropdown').",
+    "ui_components": "You can build raw Tailwind functional components or use available primitives. Ensure tables for billing are dynamic (add/remove rows, calculate totals with/without tax)."
+  }
+}

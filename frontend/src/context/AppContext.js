@@ -1,0 +1,520 @@
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import axios from 'axios';
+import { toast } from 'sonner';
+
+// ---------------------------------------------------------------------------
+// API client — single base URL pulled from .env. All persistence flows through
+// the FastAPI backend → MongoDB.  React state mirrors the backend so existing
+// synchronous getX() / saveX() signatures continue to work for components.
+// ---------------------------------------------------------------------------
+const API_BASE = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const api = axios.create({ baseURL: API_BASE, timeout: 30000 });
+
+export const DEFAULT_COMPANY = {
+  name: 'ECO PEST SOLUTIONS',
+  gstNumber: '29DYSPM4565D2ZS',
+  sacCode: '998531',
+  cgst: 9,
+  sgst: 9,
+  address: 'No. 281, Ground floor, 4th cross 3rd main, B-Block,\nVijayanandanagar, Nandini Layout Post, Bangalore - 560096',
+  phone1: '9731066971',
+  phone2: '9481566971',
+  phone3: '9663996594',
+  email: 'mge.ecopestsolutions@gmail.com',
+  website: 'www.ecopestsolutions.org',
+  bankHolder: 'ECO PEST SOLUTIONS',
+  bankName: '',
+  bankAccount: '',
+  ifscCode: '',
+  micrCode: '',
+  logoUrl: 'https://customer-assets.emergentagent.com/job_pest-bill-pro/artifacts/6rlfc41s_Eco_logo.png',
+};
+
+// Location options for the description dropdown — used in BillGenerate
+export const LOCATION_OPTIONS = [
+  'Apartment', 'Home', 'Industry', 'Factory', 'College', 'Office', 'Hotel', 'Restaurant', 'Other',
+];
+
+// Default services with {LOCATION} placeholder support
+const DEFAULT_SERVICES = [
+  { id: '1', name: 'Fumigation Treatment for Wooden Pallets', description: 'Fumigation Treatment for Wooden Pallets carried out at your {LOCATION} premises.', descriptionTemplate: 'Fumigation Treatment for Wooden Pallets carried out at your {LOCATION} premises.' },
+  { id: '2', name: 'General Disinfestation Service for Bedbug Control', description: 'General Disinfestation Service carried out at your entire {LOCATION} premises for Bedbug control.', descriptionTemplate: 'General Disinfestation Service carried out at your entire {LOCATION} premises for Bedbug control.' },
+  { id: '3', name: 'Smoke Fumigation Treatment for Cockroaches Control', description: 'Smoke Fumigation Treatment carried out at your entire {LOCATION} premises for Cockroaches Control.', descriptionTemplate: 'Smoke Fumigation Treatment carried out at your entire {LOCATION} premises for Cockroaches Control.' },
+  { id: '4', name: 'General Disinfestation Service and Herbal Jell Treatment for Cockroaches', description: 'General disinfestation service and Herbal Jell Treatment carried out at your entire {LOCATION} premises for Cockroaches Control.', descriptionTemplate: 'General disinfestation service and Herbal Jell Treatment carried out at your entire {LOCATION} premises for Cockroaches Control.' },
+  { id: '5', name: 'General Disinfestation Service for Mosquitoes, Flies and Rodent Control', description: 'General disinfestation service carried out at your {LOCATION} premises for Mosquitoes, Flies and Rodent Control service.', descriptionTemplate: 'General disinfestation service carried out at your {LOCATION} premises for Mosquitoes, Flies and Rodent Control service.' },
+  { id: '6', name: 'General Disinfestation Service and Rodent Control Service', description: 'General disinfestation service and Rodent Control Service carried out at your entire {LOCATION} premises.', descriptionTemplate: 'General disinfestation service and Rodent Control Service carried out at your entire {LOCATION} premises.' },
+  { id: '7', name: 'General Disinfestation Service for Mosquitoes and Cockroaches', description: 'General disinfestation service carried out at your {LOCATION} premises for Mosquitoes and Cockroaches.', descriptionTemplate: 'General disinfestation service carried out at your {LOCATION} premises for Mosquitoes and Cockroaches.' },
+  { id: '8', name: 'Herbal Jell Treatment', description: 'Herbal Jell Treatment, Anti-Termite Treatment & Rat Glue Board for Rat Control carried out at your {LOCATION} premises.', descriptionTemplate: 'Herbal Jell Treatment, Anti-Termite Treatment & Rat Glue Board for Rat Control carried out at your {LOCATION} premises.' },
+  { id: '9', name: 'General Disinfestation Service for Bedbug, Flies and Mosquitoes', description: 'General disinfestation service carried out at your entire {LOCATION} premises for Bedbug control, Flies Control and Mosquitoes.', descriptionTemplate: 'General disinfestation service carried out at your entire {LOCATION} premises for Bedbug control, Flies Control and Mosquitoes.' },
+  { id: '10', name: 'Rodent Control Service', description: 'Rodent Control Service carried out at your {LOCATION} Premises by Using Spot Traps and Glue Boards.', descriptionTemplate: 'Rodent Control Service carried out at your {LOCATION} Premises by Using Spot Traps and Glue Boards.' },
+  { id: '11', name: 'General Disinfestation Service for Mosquitoes, Cockroaches, Ants and Rodent', description: 'General disinfestation service carried out at your {LOCATION} premises for Mosquitoes, Cockroaches, Ants Control and Rodent Control service.', descriptionTemplate: 'General disinfestation service carried out at your {LOCATION} premises for Mosquitoes, Cockroaches, Ants Control and Rodent Control service.' },
+  { id: '12', name: 'Pest Control (Post-construction)', description: 'Anti-Cockroach Gel Treatment, Bed Bug Control, General Disinfection Treatment, Termite Control Treatment carried out at your {LOCATION} premises.', descriptionTemplate: 'Anti-Cockroach Gel Treatment, Bed Bug Control, General Disinfection Treatment, Termite Control Treatment carried out at your {LOCATION} premises.' },
+  { id: '13', name: 'Snake Control Service', description: 'Snake Control Service carried out at your {LOCATION} premises.', descriptionTemplate: 'Snake Control Service carried out at your {LOCATION} premises.' },
+  { id: '14', name: 'Honey Bee Hive Removed', description: 'Honey Bee Hive Removed safely from your {LOCATION} premises.', descriptionTemplate: 'Honey Bee Hive Removed safely from your {LOCATION} premises.' },
+  { id: '15', name: 'Anti-Termite Treatment By Drilling And Chemical Filling', description: 'Anti-Termite Treatment by Drilling and Chemical Filling carried out at your {LOCATION} premises.', descriptionTemplate: 'Anti-Termite Treatment by Drilling and Chemical Filling carried out at your {LOCATION} premises.' },
+  { id: '16', name: 'General Disinfestation Service for Ants Control', description: 'General Disinfestation service carried out for Ants Control at your {LOCATION} premises.', descriptionTemplate: 'General Disinfestation service carried out for Ants Control at your {LOCATION} premises.' },
+  { id: '17', name: 'Fogging Treatment', description: 'Fogging Treatment carried out at your {LOCATION} premises for pest control.', descriptionTemplate: 'Fogging Treatment carried out at your {LOCATION} premises for pest control.' },
+  { id: '18', name: 'Fogging Machine Issued', description: 'Fogging Machine Issued for pest control use.', descriptionTemplate: 'Fogging Machine Issued for pest control use.' },
+  { id: '19', name: 'Fogging Gas Can Issued', description: 'Fogging Gas Can Issued for fogging treatment.', descriptionTemplate: 'Fogging Gas Can Issued for fogging treatment.' },
+  { id: '20', name: 'Fogging Chemical Issued', description: 'Fogging Chemical Issued for treatment.', descriptionTemplate: 'Fogging Chemical Issued for treatment.' },
+  { id: '21', name: 'Cockroaches Chemical (Propoxer 20% EC)', description: 'Cockroaches Chemical (Propoxer 20% EC) supplied.', descriptionTemplate: 'Cockroaches Chemical (Propoxer 20% EC) supplied.' },
+  { id: '22', name: 'Rat Traps', description: 'Rat Traps supplied for rodent control.', descriptionTemplate: 'Rat Traps supplied for rodent control.' },
+];
+
+const AppContext = createContext(null);
+
+// In-app toast helper — replaces browser-level Notification API so users get a
+// consistent visual cue inside the dashboard rather than an OS-level popup.
+const showInAppNotif = (notif) => {
+  const title = notif?.title || 'Notification';
+  const message = notif?.message || '';
+  const type = notif?.type || 'info';
+  const opts = message ? { description: message } : undefined;
+  if (type === 'bill_approved') return toast.success(title, opts);
+  if (type === 'bill_rejected') return toast.error(title, opts);
+  if (type === 'verification_request') return toast.warning(title, opts);
+  return toast.info(title, opts);
+};
+
+// Deep equality good enough for our diffing — JSON-stringify is fine since
+// our payloads are pure JSON (no Dates / Maps / Sets / functions).
+const sameDoc = (a, b) => {
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+};
+
+export const AppProvider = ({ children }) => {
+  // ── React state mirrors MongoDB ──────────────────────────────────────
+  const [users, setUsers] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [bills, setBills] = useState([]);
+  const [services, setServices] = useState(DEFAULT_SERVICES);
+  const [companyProfile, setCompanyProfile] = useState(DEFAULT_COMPANY);
+  const [notificationsByUser, setNotificationsByUser] = useState({});
+  const [loaded, setLoaded] = useState(false);
+
+  // Refs hold the *latest* state synchronously so getX() never returns stale
+  // data (React state updates are async — refs let us read immediately after
+  // a setX call, which several callers rely on).
+  const usersRef     = useRef([]);
+  const customersRef = useRef([]);
+  const billsRef     = useRef([]);
+  const servicesRef  = useRef(DEFAULT_SERVICES);
+  const companyRef   = useRef(DEFAULT_COMPANY);
+  const notifsRef    = useRef({});
+
+  useEffect(() => { usersRef.current = users; }, [users]);
+  useEffect(() => { customersRef.current = customers; }, [customers]);
+  useEffect(() => { billsRef.current = bills; }, [bills]);
+  useEffect(() => { servicesRef.current = services; }, [services]);
+  useEffect(() => { companyRef.current = companyProfile; }, [companyProfile]);
+  useEffect(() => { notificationsByUser; notifsRef.current = notificationsByUser; }, [notificationsByUser]);
+
+  const [currentUser, setCurrentUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('eco_current_user')); } catch { return null; }
+  });
+  const [language, setLanguage] = useState(() => localStorage.getItem('eco_language') || 'en');
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('eco_dark') === 'true');
+  const [tick, setTick] = useState(0);
+  const bumpTick = useCallback(() => setTick(t => t + 1), []);
+
+  // ── Initial load: pull everything from the API ────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        // Ensure superior admin exists in MongoDB (idempotent on backend)
+        await api.post('/seed').catch(() => {});
+
+        const [u, c, b, s, comp] = await Promise.all([
+          api.get('/users').then(r => r.data).catch(() => []),
+          api.get('/customers').then(r => r.data).catch(() => []),
+          api.get('/bills').then(r => r.data).catch(() => []),
+          api.get('/services').then(r => r.data).catch(() => []),
+          api.get('/company').then(r => r.data).catch(() => null),
+        ]);
+        if (cancelled) return;
+
+        setUsers(Array.isArray(u) ? u : []);
+        setCustomers(Array.isArray(c) ? c : []);
+        setBills(Array.isArray(b) ? b : []);
+
+        // Seed default services on first run
+        if (Array.isArray(s) && s.length === 0) {
+          await api.put('/services', DEFAULT_SERVICES).catch(() => {});
+          setServices(DEFAULT_SERVICES);
+        } else if (Array.isArray(s)) {
+          setServices(s);
+        }
+
+        if (comp && comp.name) {
+          // Merge with DEFAULT_COMPANY so legacy phone1/phone2/phone3 fields used
+          // by the invoice template remain populated even if backend stores them flat.
+          setCompanyProfile({ ...DEFAULT_COMPANY, ...comp });
+        }
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load notifications for current user when they log in
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let cancelled = false;
+    api.get(`/notifications/${currentUser.id}`)
+      .then(r => {
+        if (cancelled) return;
+        setNotificationsByUser(prev => ({ ...prev, [String(currentUser.id)]: r.data || [] }));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentUser?.id]);
+
+  // ── Synchronous getters (read from refs → always up-to-date) ─────────
+  const getUsers     = () => usersRef.current;
+  const getCustomers = () => customersRef.current;
+  const getBills     = () => billsRef.current;
+  const getServices  = () => servicesRef.current;
+  const getCompanyProfile = () => ({ ...DEFAULT_COMPANY, ...companyRef.current });
+
+  // ── Diff-based save helpers ──────────────────────────────────────────
+  const syncCollection = async ({ oldArr, newArr, key, postPath, putPath, delPath, mapToCreate }) => {
+    const oldByKey = new Map(oldArr.map(item => [String(item[key]), item]));
+    const newByKey = new Map(newArr.map(item => [String(item[key]), item]));
+
+    const tasks = [];
+
+    // Deletes
+    for (const [k, oldItem] of oldByKey) {
+      if (!newByKey.has(k)) {
+        tasks.push(api.delete(delPath(oldItem)).catch(err => console.warn('delete failed', err)));
+      }
+    }
+    // Inserts + updates
+    for (const [k, newItem] of newByKey) {
+      const oldItem = oldByKey.get(k);
+      if (!oldItem) {
+        const payload = mapToCreate ? mapToCreate(newItem) : newItem;
+        tasks.push(api.post(postPath, payload).catch(err => console.warn('create failed', err)));
+      } else if (!sameDoc(oldItem, newItem)) {
+        const payload = mapToCreate ? mapToCreate(newItem) : newItem;
+        tasks.push(api.put(putPath(newItem), payload).catch(err => console.warn('update failed', err)));
+      }
+    }
+    await Promise.all(tasks);
+  };
+
+  const saveUsers = (newArr) => {
+    const oldArr = usersRef.current;
+    // Defense-in-depth: ensure ids are strings (Date.now() returns numbers).
+    const normalized = newArr.map(u => ({ ...u, id: String(u.id ?? '') }));
+    setUsers(normalized); usersRef.current = normalized; bumpTick();
+    syncCollection({
+      oldArr, newArr: normalized, key: 'id',
+      postPath: '/users',
+      putPath: (it) => `/users/${encodeURIComponent(it.id)}`,
+      delPath: (it) => `/users/${encodeURIComponent(it.id)}`,
+    });
+  };
+
+  const saveCustomers = (newArr) => {
+    const oldArr = customersRef.current;
+    const normalized = newArr.map(c => ({ ...c, id: String(c.id ?? '') }));
+    setCustomers(normalized); customersRef.current = normalized; bumpTick();
+    syncCollection({
+      oldArr, newArr: normalized, key: 'id',
+      postPath: '/customers',
+      putPath: (it) => `/customers/${encodeURIComponent(it.id)}`,
+      delPath: (it) => `/customers/${encodeURIComponent(it.id)}`,
+    });
+  };
+
+  const saveBills = (newArr) => {
+    const oldArr = billsRef.current;
+    const normalized = newArr.map(b => ({ ...b, id: b.id != null ? String(b.id) : undefined }));
+    setBills(normalized); billsRef.current = normalized; bumpTick();
+    // Bills key by billNumber (frontend invariant) — the backend supports
+    // upsert / delete by billNumber for exactly this flow.
+    syncCollection({
+      oldArr, newArr: normalized, key: 'billNumber',
+      postPath: '/bills',
+      putPath: (it) => `/bills/number/${encodeURIComponent(it.billNumber)}`,
+      delPath: (it) => `/bills/number/${encodeURIComponent(it.billNumber)}`,
+    });
+  };
+
+  const saveServices = (newArr) => {
+    setServices(newArr); servicesRef.current = newArr; bumpTick();
+    api.put('/services', newArr).catch(err => console.warn('services save failed', err));
+  };
+
+  const saveCompanyProfile = (profile) => {
+    const cleaned = { ...profile };
+    setCompanyProfile({ ...DEFAULT_COMPANY, ...cleaned });
+    companyRef.current = { ...DEFAULT_COMPANY, ...cleaned };
+    bumpTick();
+    api.put('/company', cleaned).catch(err => console.warn('company save failed', err));
+  };
+
+  // Stub for legacy verification-requests collection (no component uses it now)
+  const getRequests = () => [];
+  const saveRequests = () => {};
+
+  // ── Notifications (per-user, persisted to MongoDB) ────────────────────
+  const getNotifications = (userId) => {
+    if (!userId) return [];
+    const list = notifsRef.current[String(userId)] || [];
+    return list.slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  };
+
+  const getUnreadCount = (userId) => getNotifications(userId).filter(n => !n.read).length;
+
+  const addNotificationFor = (userIds, notif) => {
+    const ids = (Array.isArray(userIds) ? userIds : [userIds]).map(String).filter(Boolean);
+    if (!ids.length) return;
+    const ts = new Date().toISOString();
+    const baseId = `n_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const updates = { ...notifsRef.current };
+    const apiCalls = [];
+    ids.forEach(uid => {
+      const id = `${baseId}_${uid}`;
+      const item = {
+        id,
+        userId: uid,
+        type: notif.type || 'info',
+        title: notif.title || 'Notification',
+        message: notif.message || '',
+        billNumber: notif.billNumber || '',
+        link: notif.link || '',
+        read: false,
+        createdAt: ts,
+      };
+      const list = updates[uid] || [];
+      updates[uid] = [item, ...list].slice(0, 100);
+      apiCalls.push(api.post('/notifications', item).catch(err => console.warn('notif failed', err)));
+    });
+    notifsRef.current = updates;
+    setNotificationsByUser(updates);
+    Promise.all(apiCalls);
+
+    if (currentUser && ids.includes(String(currentUser.id))) {
+      showInAppNotif(notif);
+    }
+  };
+
+  const markAllRead = (userId) => {
+    const uid = String(userId);
+    const list = notifsRef.current[uid] || [];
+    const updated = list.map(n => ({ ...n, read: true }));
+    const next = { ...notifsRef.current, [uid]: updated };
+    notifsRef.current = next;
+    setNotificationsByUser(next);
+    api.put(`/notifications/user/${uid}/read-all`).catch(() => {});
+  };
+
+  const clearNotifications = (userId) => {
+    const uid = String(userId);
+    const next = { ...notifsRef.current };
+    delete next[uid];
+    notifsRef.current = next;
+    setNotificationsByUser(next);
+    api.delete(`/notifications/${uid}`).catch(() => {});
+  };
+
+  // ── Auth (session-only via localStorage; user records live in MongoDB) ──
+  const login  = (user) => {
+    setCurrentUser(user);
+    localStorage.setItem('eco_current_user', JSON.stringify(user));
+  };
+  const logout = () => { setCurrentUser(null); localStorage.removeItem('eco_current_user'); };
+
+  const updateCurrentUser = (updates) => {
+    const updated = { ...currentUser, ...updates };
+    setCurrentUser(updated);
+    localStorage.setItem('eco_current_user', JSON.stringify(updated));
+    const list = usersRef.current;
+    saveUsers(list.map(u => String(u.id) === String(updated.id) ? { ...u, ...updates } : u));
+  };
+
+  // ── Role helpers ──────────────────────────────────────────────────────
+  const isSuperior  = () => currentUser?.role === 'superior';
+  const isAssistant = () => currentUser?.role === 'assistant';
+  const isFirstUser = () => usersRef.current.length === 0;
+  const getAssistants = () => usersRef.current.filter(u => u.role === 'assistant');
+
+  // ── Bill numbering — EPS000001 format ────────────────────────────────
+  const generateBillNumber = () => {
+    const nums = billsRef.current
+      .map(b => parseInt(String(b.billNumber || '').replace(/\D/g, ''), 10))
+      .filter(n => !isNaN(n));
+    const next = nums.length ? Math.max(...nums) + 1 : 1;
+    return `EPS${String(next).padStart(6, '0')}`;
+  };
+
+  const getBillByNumber = (billNumber) =>
+    billsRef.current.find(b => b.billNumber === billNumber) || null;
+
+  // ── Verification helpers ──────────────────────────────────────────────
+  const getVerificationRequestsFor = (userId) => {
+    if (!userId) return [];
+    const uid = String(userId);
+    return billsRef.current.filter(b => (b.verificationRequestedTo || []).map(String).includes(uid));
+  };
+  const getVerificationRequestsSentBy = (userId) => {
+    if (!userId) return [];
+    return billsRef.current.filter(b => String(b.verificationRequestedById) === String(userId));
+  };
+  const getPendingVerificationsCount = (userId) => {
+    if (!userId) return 0;
+    const uid = String(userId);
+    return billsRef.current.filter(b => {
+      const status = b.status || 'pending';
+      if (status !== 'pending') return false;
+      const requestedTo = (b.verificationRequestedTo || []).map(String);
+      const requestedBy = String(b.verificationRequestedById || '');
+      return requestedTo.includes(uid) || requestedBy === uid;
+    }).length;
+  };
+
+  // ── Approval helpers (with notifications) ───────────────────────────
+  const getPendingBillsCount = () => billsRef.current.filter(b => b.status === 'pending').length;
+
+  const approveBill = (billNumber) => {
+    const list = billsRef.current;
+    const target = list.find(b => b.billNumber === billNumber);
+    saveBills(list.map(b => b.billNumber === billNumber
+      ? { ...b, status: 'approved', approvedBy: currentUser?.name, approvedById: currentUser?.id, approvedAt: new Date().toISOString() }
+      : b
+    ));
+    // Notify the bill sender — prefer createdById, fall back to the user who
+    // raised the verification request, then to legacy `createdBy` lookup by name.
+    const senderId = target?.createdById
+      || target?.verificationRequestedById
+      || usersRef.current.find(u => u.name === target?.createdBy)?.id;
+    if (senderId) {
+      addNotificationFor([senderId], {
+        type: 'bill_approved',
+        title: `Bill ${billNumber} approved`,
+        message: `${currentUser?.name || 'Assistant'} approved invoice ${billNumber}.`,
+        billNumber,
+        link: '/dashboard/bill-summary',
+      });
+    }
+  };
+
+  const rejectBill = (billNumber, reason = '') => {
+    const list = billsRef.current;
+    const target = list.find(b => b.billNumber === billNumber);
+    saveBills(list.map(b => b.billNumber === billNumber
+      ? { ...b, status: 'rejected', rejectedBy: currentUser?.name, rejectedById: currentUser?.id, rejectedAt: new Date().toISOString(), rejectReason: reason }
+      : b
+    ));
+    const senderId = target?.createdById
+      || target?.verificationRequestedById
+      || usersRef.current.find(u => u.name === target?.createdBy)?.id;
+    if (senderId) {
+      addNotificationFor([senderId], {
+        type: 'bill_rejected',
+        title: `Bill ${billNumber} rejected`,
+        message: `${currentUser?.name || 'Assistant'} rejected invoice ${billNumber}.${reason ? ' Reason: ' + reason : ''}`,
+        billNumber,
+        link: '/dashboard/bill-summary',
+      });
+    }
+  };
+
+  const requestVerification = (billNumber, assistantUserIds, reason = '') => {
+    const list = billsRef.current;
+    const target = list.find(b => b.billNumber === billNumber);
+    if (!target) return null;
+    const ids = (assistantUserIds || []).map(String);
+    const updated = {
+      ...target,
+      verificationRequestedTo: ids,
+      verificationRequestedAt: new Date().toISOString(),
+      verificationRequestedBy: currentUser?.name || '',
+      verificationRequestedById: currentUser?.id || null,
+      verificationReason: (reason || '').trim(),
+    };
+    saveBills(list.map(b => b.billNumber === billNumber ? updated : b));
+    const reasonLine = updated.verificationReason ? ` Reason: "${updated.verificationReason}".` : '';
+    addNotificationFor(ids, {
+      type: 'verification_request',
+      title: `Verification requested for ${billNumber}`,
+      message: `${currentUser?.name || 'Sender'} has requested your verification on invoice ${billNumber} (₹${(updated.grandTotal || updated.total || 0).toLocaleString('en-IN')}).${reasonLine}`,
+      billNumber,
+      link: '/dashboard/verification-requests',
+    });
+    return updated;
+  };
+
+  const notifyEditAfterVerification = (bill) => {
+    if (!bill) return;
+    const currentId = currentUser?.id ? String(currentUser.id) : '';
+    const toIds     = (bill.verificationRequestedTo || []).map(String);
+    const senderId  = bill.verificationRequestedById ? String(bill.verificationRequestedById) : '';
+    const recipients = Array.from(new Set([...toIds, senderId].filter(Boolean)))
+      .filter(id => id !== currentId);
+    if (recipients.length === 0) return;
+    addNotificationFor(recipients, {
+      type: 'edit_after_verification',
+      title: `Bill ${bill.billNumber} updated`,
+      message: `${currentUser?.name || 'A user'} edited ${bill.billNumber}. Please review the updated invoice.`,
+      billNumber: bill.billNumber,
+      link: '/dashboard/verification-requests',
+    });
+  };
+
+  const notifyNewBillPending = (bill) => {
+    const assistantIds = getAssistants().map(a => a.id);
+    if (assistantIds.length === 0) return;
+    addNotificationFor(assistantIds, {
+      type: 'new_bill_pending',
+      title: `New bill awaiting approval`,
+      message: `${currentUser?.name || 'Superior'} created ${bill.billNumber} for ${bill.customerName}. Awaiting approval.`,
+      billNumber: bill.billNumber,
+      link: '/dashboard/bill-approvals',
+    });
+  };
+
+  // ── Effects ───────────────────────────────────────────────────────────
+  useEffect(() => { localStorage.setItem('eco_language', language); }, [language]);
+  useEffect(() => {
+    localStorage.setItem('eco_dark', darkMode);
+    if (darkMode) document.documentElement.classList.add('dark');
+    else          document.documentElement.classList.remove('dark');
+  }, [darkMode]);
+
+  return (
+    <AppContext.Provider value={{
+      loaded,
+      currentUser, login, logout, updateCurrentUser,
+      language, setLanguage,
+      darkMode, setDarkMode,
+      tick,
+      getUsers, saveUsers,
+      getCustomers, saveCustomers,
+      getBills, saveBills,
+      getRequests, saveRequests,
+      getServices, saveServices,
+      getCompanyProfile, saveCompanyProfile,
+      generateBillNumber, getBillByNumber,
+      getVerificationRequestsFor, getVerificationRequestsSentBy, getPendingVerificationsCount,
+      isSuperior, isAssistant, isFirstUser, getAssistants,
+      getPendingBillsCount,
+      approveBill, rejectBill,
+      // notifications
+      getNotifications, getUnreadCount, addNotificationFor, markAllRead, clearNotifications,
+      // verification
+      requestVerification, notifyEditAfterVerification, notifyNewBillPending,
+    }}>
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => useContext(AppContext);
