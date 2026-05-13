@@ -73,7 +73,7 @@ const fmtAmt = (v) => {
   return { rs: rs.toLocaleString('en-IN'), ps: String(ps).padStart(2, '0') };
 };
 
-export default function InvoicePreview({ bill, onClose, onEdit, language }) {
+export default function InvoicePreview({ bill, onClose, onEdit, language, autoShare, onSent }) {
   const { getCompanyProfile } = useApp();
   const { notify } = useConfirm();
   const navigate = useNavigate();
@@ -83,6 +83,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   const [showShareMenu, setShowShareMenu] = useState(false);
   // Logo as base64 — pre-loaded on mount so PDF generation is fully synchronous after user click
   const [logoSrc, setLogoSrc] = useState(company.logoUrl || '');
+  const isCancelled = (bill?.status === 'cancelled');
 
   // If onEdit not provided, default to navigating to /dashboard/bill-generate/:billNumber
   const handleEdit = () => {
@@ -138,6 +139,23 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
     }
     return () => { mounted = false; };
   }, [company.logoUrl]);
+
+  // Auto-share when the parent asks for it (e.g. Bill Summary → Send → WhatsApp/Email).
+  // Wait until the invoice DOM ref is mounted before triggering the share so
+  // html2pdf can read the rendered content.
+  const autoFiredRef = useRef(false);
+  useEffect(() => {
+    if (!autoShare || autoFiredRef.current) return;
+    if (!invoiceRef.current) return;
+    autoFiredRef.current = true;
+    // Small delay so the modal paints first.
+    const t = setTimeout(() => {
+      if (autoShare === 'whatsapp') handleWhatsAppShare();
+      else if (autoShare === 'email') handleEmailShare();
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoShare, logoSrc]);
 
   const subtotal   = bill.subtotal   ?? (bill.rows || []).reduce((s, r) => s + calcAmount(r), 0);
   // Prefer the rate stored on the bill (snapshot at generation), fall back to current company profile
@@ -263,7 +281,10 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   const handleWhatsAppShare = async () => {
     setShowShareMenu(false);
     // Open wa.me synchronously so popup blockers stay happy.
-    const customerPhone = (bill?.customer?.phone || '').replace(/[^\d]/g, '');
+    // Support both new (top-level customerPhone) and legacy (customer.phone) shapes.
+    const rawPhone = bill?.customerPhone || bill?.customer?.phone || '';
+    let customerPhone = rawPhone.replace(/[^\d]/g, '');
+    if (customerPhone.length === 10) customerPhone = `91${customerPhone}`;
     const billNumber = bill?.billNumber || '';
     const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
     const companyName = company.name || 'Eco Pest Solutions';
@@ -289,6 +310,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
             text: message,
             files: [file],
           });
+          onSent && onSent('whatsapp');
           return; // user picked WhatsApp (or any other app) from the share sheet
         } catch (err) {
           if (err?.name === 'AbortError') return; // user cancelled
@@ -302,6 +324,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
         ? `https://wa.me/${customerPhone}?text=${encodeURIComponent(message)}`
         : `https://wa.me/?text=${encodeURIComponent(message)}`;
       window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      onSent && onSent('whatsapp');
       await notify({ title: 'PDF downloaded', message: 'Please attach it to your WhatsApp chat.', variant: 'success' });
     } catch (err) {
       console.error('WhatsApp share error:', err);
@@ -315,7 +338,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   // PDF locally and open the user's mail client (mailto) with the bill text.
   const handleEmailShare = async () => {
     setShowShareMenu(false);
-    const customerEmail = bill?.customer?.email || '';
+    const customerEmail = bill?.customerEmail || bill?.customer?.email || '';
     const billNumber = bill?.billNumber || '';
     const amount = (bill?.totalAmount ?? bill?.grandTotal ?? 0).toLocaleString('en-IN');
     const companyName = company.name || 'Eco Pest Solutions';
@@ -339,6 +362,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       ) {
         try {
           await navigator.share({ title: subject, text: body, files: [file] });
+          onSent && onSent('email');
           return;
         } catch (err) {
           if (err?.name === 'AbortError') return;
@@ -355,6 +379,7 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      onSent && onSent('email');
       await notify({ title: 'PDF downloaded', message: 'Please attach it to your email.', variant: 'success' });
     } catch (err) {
       console.error('Email share error:', err);
@@ -373,7 +398,15 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
   return (
     <div className="fixed inset-0 bg-black/60 flex items-start justify-center z-50 overflow-y-auto py-6 px-4 no-print">
       {/* Floating action bar */}
-      <div className="fixed top-4 right-4 flex flex-wrap gap-2 z-[60] no-print">
+      <div className="fixed top-4 right-4 flex flex-wrap items-center gap-2 z-[60] no-print">
+        {isCancelled && (
+          <span
+            data-testid="invoice-cancelled-badge"
+            className="px-3 py-1.5 rounded-xl text-sm font-bold tracking-wider bg-red-600 text-white shadow-lg"
+          >
+            CANCELLED
+          </span>
+        )}
         <button data-testid="edit-invoice-button" onClick={handleEdit}
           className="flex items-center gap-2 px-4 py-2 bg-amber-500 text-white rounded-xl text-sm font-semibold hover:bg-amber-600 shadow-lg transition-colors">
           <Pencil size={15} /> Edit
@@ -494,7 +527,23 @@ export default function InvoicePreview({ bill, onClose, onEdit, language }) {
                 Invoice No:
               </td>
               <td style={{ ...cell({ width: '25%', background: '#f5f5f5', padding: '8px', fontSize: '11px', textAlign: 'center' }) }}>
-                {bill.billNumber}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span>{bill.billNumber}</span>
+                  {isCancelled && (
+                    <span style={{
+                      color: '#cc0000',
+                      fontWeight: 800,
+                      letterSpacing: '1.5px',
+                      fontSize: '11px',
+                      border: '1.5px solid #cc0000',
+                      padding: '1px 6px',
+                      borderRadius: '3px',
+                      textTransform: 'uppercase',
+                    }}>
+                      CANCELLED
+                    </span>
+                  )}
+                </div>
               </td>
             </tr>
             {/* Customer address rows with invoice fields */}

@@ -90,30 +90,31 @@ export default function VerificationRequests() {
     const receiverNames = namesFor(bill.verificationRequestedTo || []);
     const receiverLabel = receiverNames.length ? receiverNames.join(', ') : '—';
     const showActions   = mode === 'received';
+    const isCancelled   = bill.status === 'cancelled';
     return (
       <>
-        <tr className="hover:bg-slate-50 transition-colors">
+        <tr className={`hover:bg-slate-50 transition-colors ${isCancelled ? 'text-red-600' : ''}`}>
           <td className="px-4 py-3 align-top">
-            <span className="font-mono font-semibold text-green-700 text-sm">{bill.billNumber}</span>
-            <p className="text-xs text-slate-400 mt-0.5">{bill.date}</p>
+            <span className={`font-mono font-semibold text-sm ${isCancelled ? 'text-red-600 line-through' : 'text-green-700'}`}>{bill.billNumber}</span>
+            <p className={`text-xs mt-0.5 ${isCancelled ? 'text-red-400' : 'text-slate-400'}`}>{bill.date}</p>
           </td>
           <td className="px-4 py-3 align-top">
-            <p className="font-semibold text-slate-900 text-sm">{bill.customerName}</p>
-            {bill.customerPhone && <p className="text-xs text-slate-400">{bill.customerPhone}</p>}
+            <p className={`font-semibold text-sm ${isCancelled ? 'text-red-600' : 'text-slate-900'}`}>{bill.customerName}</p>
+            {bill.customerPhone && <p className={`text-xs ${isCancelled ? 'text-red-400' : 'text-slate-400'}`}>{bill.customerPhone}</p>}
           </td>
-          <td className="px-4 py-3 text-sm text-slate-600 align-top">
+          <td className={`px-4 py-3 text-sm align-top ${isCancelled ? 'text-red-600' : 'text-slate-600'}`}>
             <div className="flex items-center gap-1.5 text-xs">
-              <Send size={11} className="text-slate-400" />
-              <span className="text-slate-400">From:</span>
-              <span className="font-semibold text-slate-700">{senderName}</span>
+              <Send size={11} className={isCancelled ? 'text-red-400' : 'text-slate-400'} />
+              <span className={isCancelled ? 'text-red-400' : 'text-slate-400'}>From:</span>
+              <span className={`font-semibold ${isCancelled ? 'text-red-600' : 'text-slate-700'}`}>{senderName}</span>
             </div>
             <div className="flex items-start gap-1.5 text-xs mt-1">
-              <Inbox size={11} className="text-slate-400 mt-0.5" />
-              <span className="text-slate-400">To:</span>
-              <span className="font-semibold text-slate-700">{receiverLabel}</span>
+              <Inbox size={11} className={`mt-0.5 ${isCancelled ? 'text-red-400' : 'text-slate-400'}`} />
+              <span className={isCancelled ? 'text-red-400' : 'text-slate-400'}>To:</span>
+              <span className={`font-semibold ${isCancelled ? 'text-red-600' : 'text-slate-700'}`}>{receiverLabel}</span>
             </div>
           </td>
-          <td className="px-4 py-3 text-right font-bold text-slate-900 text-sm align-top">
+          <td className={`px-4 py-3 text-right font-bold text-sm align-top ${isCancelled ? 'text-red-600' : 'text-slate-900'}`}>
             ₹{(bill.grandTotal || bill.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </td>
           <td className="px-4 py-3 text-center align-top"><StatusChip status={bill.status || 'pending'} /></td>

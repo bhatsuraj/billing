@@ -20,7 +20,7 @@ const getMonthKey = (dateStr) => {
 };
 
 export default function BillSummary() {
-  const { language, getBills, tick, cancelBill, markBillSent, getCompanyProfile } = useApp();
+  const { language, getBills, tick, cancelBill, markBillSent } = useApp();
   const { notify, confirm } = useConfirm();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -29,6 +29,7 @@ export default function BillSummary() {
   const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [previewBill, setPreviewBill] = useState(null);
+  const [previewAutoShare, setPreviewAutoShare] = useState(null); // 'whatsapp' | 'email' | null
   const [exportOpen, setExportOpen] = useState(false);
   const [sendOpenId, setSendOpenId] = useState(null);
   const exportBtnRef = useRef(null);
@@ -60,62 +61,27 @@ export default function BillSummary() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [sendOpenId]);
 
-  // Normalise a phone number to digits suitable for wa.me. Defaults to India (+91).
-  const toWhatsappDigits = (raw) => {
-    const digits = String(raw || '').replace(/\D/g, '');
-    if (!digits) return '';
-    if (digits.length === 10) return `91${digits}`;
-    return digits;
-  };
-
-  const buildMessage = (bill) => {
-    const company = getCompanyProfile();
-    const total = (bill.grandTotal || bill.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
-    const greeting = bill.customerName ? `Hello ${bill.customerName},` : 'Hello,';
-    return (
-      `${greeting}\n\n` +
-      `Please find your invoice details below:\n` +
-      `• Invoice No: ${bill.billNumber}\n` +
-      `• Date: ${bill.date || ''}\n` +
-      `• Amount: ₹${total}\n\n` +
-      `Thank you for your business.\n\n` +
-      `Regards,\n${company.name || 'Eco Pest Solutions'}`
-    );
-  };
-
-  const sendViaWhatsApp = async (bill) => {
-    const phone = toWhatsappDigits(bill.customerPhone);
-    if (!phone) {
-      await notify({
-        title: 'No customer phone',
-        message: 'This bill has no customer phone number. Edit the bill to add one and try again.',
-        variant: 'warning',
-      });
-      setSendOpenId(null);
-      return;
-    }
-    const url = `https://wa.me/${phone}?text=${encodeURIComponent(buildMessage(bill))}`;
-    const win = window.open(url, '_blank', 'noopener');
+  const sendViaWhatsApp = (bill) => {
     setSendOpenId(null);
-    if (win) markBillSent(bill.billNumber, 'whatsapp');
+    setPreviewAutoShare('whatsapp');
+    setPreviewBill(bill);
   };
 
-  const sendViaEmail = async (bill) => {
-    const email = (bill.customerEmail || '').trim();
-    if (!email) {
-      await notify({
-        title: 'No customer email',
-        message: 'This bill has no customer email address. Edit the bill to add one and try again.',
-        variant: 'warning',
-      });
-      setSendOpenId(null);
-      return;
-    }
-    const subject = `Invoice ${bill.billNumber} from ${(getCompanyProfile().name || 'Eco Pest Solutions')}`;
-    const url = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(buildMessage(bill))}`;
-    window.location.href = url;
+  const sendViaEmail = (bill) => {
     setSendOpenId(null);
-    markBillSent(bill.billNumber, 'email');
+    setPreviewAutoShare('email');
+    setPreviewBill(bill);
+  };
+
+  const closePreview = () => {
+    setPreviewBill(null);
+    setPreviewAutoShare(null);
+  };
+
+  const handleSent = (channel) => {
+    if (previewBill?.billNumber) {
+      markBillSent(previewBill.billNumber, channel);
+    }
   };
 
   const filtered = bills.filter(b => {
@@ -337,22 +303,23 @@ export default function BillSummary() {
                   const status = bill.status || 'pending';
                   const cls = status === 'approved' ? 'bg-green-100 text-green-700'
                             : status === 'rejected' ? 'bg-red-100 text-red-700'
-                            : status === 'cancelled' ? 'bg-slate-200 text-slate-600 line-through'
+                            : status === 'cancelled' ? 'bg-red-100 text-red-700'
                             : 'bg-amber-100 text-amber-700';
                   const isCancelled = status === 'cancelled';
+                  const rowTextCls = isCancelled ? 'text-red-600' : '';
                   return (
-                    <tr key={bill.id} className={`hover:bg-slate-50 transition-colors ${isCancelled ? 'opacity-70' : ''}`}>
-                      <td className="px-4 py-3 text-sm text-slate-500">{idx + 1}</td>
-                      <td className="px-4 py-3 text-sm text-slate-700">{getMonthLabel(bill.date)}</td>
-                      <td className="px-4 py-3 text-sm text-slate-600">{bill.date}</td>
+                    <tr key={bill.id} className={`hover:bg-slate-50 transition-colors ${rowTextCls}`}>
+                      <td className={`px-4 py-3 text-sm ${isCancelled ? 'text-red-600' : 'text-slate-500'}`}>{idx + 1}</td>
+                      <td className={`px-4 py-3 text-sm ${isCancelled ? 'text-red-600' : 'text-slate-700'}`}>{getMonthLabel(bill.date)}</td>
+                      <td className={`px-4 py-3 text-sm ${isCancelled ? 'text-red-600' : 'text-slate-600'}`}>{bill.date}</td>
                       <td className="px-4 py-3">
-                        <span className={`font-mono font-semibold text-green-700 text-sm ${isCancelled ? 'line-through' : ''}`}>{bill.billNumber}</span>
+                        <span className={`font-mono font-semibold text-sm ${isCancelled ? 'text-red-600 line-through' : 'text-green-700'}`}>{bill.billNumber}</span>
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900 text-sm">{bill.customerName}</p>
-                        {bill.customerPhone && <p className="text-xs text-slate-400">{bill.customerPhone}</p>}
+                        <p className={`font-semibold text-sm ${isCancelled ? 'text-red-600' : 'text-slate-900'}`}>{bill.customerName}</p>
+                        {bill.customerPhone && <p className={`text-xs ${isCancelled ? 'text-red-400' : 'text-slate-400'}`}>{bill.customerPhone}</p>}
                       </td>
-                      <td className="px-4 py-3 text-right font-bold text-slate-900 text-sm">
+                      <td className={`px-4 py-3 text-right font-bold text-sm ${isCancelled ? 'text-red-600' : 'text-slate-900'}`}>
                         ₹{(bill.grandTotal || bill.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td className="px-4 py-3 text-center">
@@ -362,7 +329,7 @@ export default function BillSummary() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-2 flex-wrap">
-                          <button data-testid={`view-bill-${bill.id}`} onClick={() => setPreviewBill(bill)}
+                          <button data-testid={`view-bill-${bill.id}`} onClick={() => { setPreviewAutoShare(null); setPreviewBill(bill); }}
                             className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 rounded-lg transition-colors">
                             <Eye size={12} />
                             {t(language, 'viewBill')}
@@ -439,7 +406,13 @@ export default function BillSummary() {
       )}
 
       {previewBill && (
-        <InvoicePreview bill={previewBill} onClose={() => setPreviewBill(null)} language={language} />
+        <InvoicePreview
+          bill={previewBill}
+          onClose={closePreview}
+          language={language}
+          autoShare={previewAutoShare}
+          onSent={handleSent}
+        />
       )}
     </div>
   );
