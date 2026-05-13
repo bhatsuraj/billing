@@ -21,6 +21,7 @@ export default function SimpleRegisterPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -183,11 +184,6 @@ export default function SimpleRegisterPage() {
               </Link>
             </p>
           </div>
-        </div>
-      </div>
-    </div>
-  );
-}
         </div>
       </div>
     </div>
